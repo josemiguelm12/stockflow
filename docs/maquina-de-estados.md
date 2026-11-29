@@ -40,8 +40,8 @@ pide validar la transición y solo cambia el estado si es válida; si no, lanza
 
 | Desde | Hacia | Operación (P3-F1) | Quién ejecuta | Condición |
 |---|---|---|---|---|
-| `DRAFT` | `SUBMITTED` | `SubmitPurchaseOrder` | STANDARD o ADMIN activo | La orden está en `DRAFT` **y tiene `supplierId`** |
-| `DRAFT` | `CANCELLED` | `CancelPurchaseOrder` | STANDARD o ADMIN activo | La orden está en `DRAFT` |
+| `DRAFT` | `SUBMITTED` | `SubmitPurchaseOrder` | ADMIN activo, o STANDARD activo **propietario de la orden** (H03) | La orden está en `DRAFT` **y tiene `supplierId`** |
+| `DRAFT` | `CANCELLED` | `CancelPurchaseOrder` | ADMIN activo, o STANDARD activo **propietario de la orden** (H03) | La orden está en `DRAFT` |
 | `SUBMITTED` | `APPROVED` | `ApprovePurchaseOrder` | ADMIN activo | La orden está en `SUBMITTED` |
 | `SUBMITTED` | `CANCELLED` | `CancelPurchaseOrder` | ADMIN activo | La orden está en `SUBMITTED` |
 | `APPROVED` | `RECEIVED` | `ReceivePurchaseOrder` | ADMIN activo | La orden está en `APPROVED` |
@@ -70,7 +70,20 @@ orden sigue en `DRAFT`. Una orden sin proveedor puede crearse y cancelarse, pero
 proveedor exista: todavía no hay entidad proveedor.
 
 **Cancelación.** La ruta admite STANDARD o ADMIN; `CancelPurchaseOrder` revalida el rol con el estado ya bloqueado:
-un STANDARD solo cancela un borrador, y una orden que salió de `DRAFT` solo la cancela un ADMIN activo.
+un STANDARD solo cancela un borrador propio, y una orden que salió de `DRAFT` solo la cancela un ADMIN activo.
+
+**Propiedad (H03, auditoría A3).** Desde P5 cada orden nueva tiene propietario (`owner_user_id`, el actor que la
+creó) y de él dependen los avisos y el alcance de los reportes. Por eso, dentro de los casos de uso (no solo en
+`SecurityConfig`):
+
+- un **STANDARD** únicamente envía y cancela órdenes **propias**; sobre una orden ajena recibe `403` y no se cambian
+  ni el estado ni `submitted_at`;
+- un **ADMIN** conserva sus facultades sobre cualquier orden;
+- una orden **histórica sin propietario** (anterior a P5) solo la envía o cancela un ADMIN;
+- la propiedad se comprueba **antes** que el estado, de modo que un tercero no averigua el estado de una orden ajena
+  (`403` y no `409`);
+- se mantienen las restricciones previas: permisos, roles, proveedor obligatorio y cancelación fuera de `DRAFT`
+  solo por ADMIN. Aprobar y recibir siguen siendo exclusivas de ADMIN.
 
 ### Reglas
 
@@ -94,10 +107,10 @@ DRAFT ──► SUBMITTED ──► APPROVED ──► RECEIVED (terminal)
 | Operación | Ruta | Respuesta | Autorización en `SecurityConfig` | Revalidación en el caso de uso |
 |---|---|---|---|---|
 | Crear | `POST /api/v1/purchase-orders` | `201 {"id": "..."}` | Bearer | Actor STANDARD/ADMIN `ACTIVE` **y** concesión `PURCHASE_ORDER_CREATE` |
-| Enviar | `POST /api/v1/purchase-orders/{id}/submit` | `204` | STANDARD o ADMIN | Actor STANDARD/ADMIN `ACTIVE` |
+| Enviar | `POST /api/v1/purchase-orders/{id}/submit` | `204` | STANDARD o ADMIN | Actor STANDARD/ADMIN `ACTIVE`; un STANDARD solo si es propietario (`403` si no) |
 | Aprobar | `POST /api/v1/purchase-orders/{id}/approve` | `204` | ADMIN | Actor ADMIN `ACTIVE` |
 | Recibir | `POST /api/v1/purchase-orders/{id}/receive` | `204` | ADMIN | Actor ADMIN `ACTIVE` |
-| Cancelar | `POST /api/v1/purchase-orders/{id}/cancel` | `204` | STANDARD o ADMIN | Actor `ACTIVE`; ADMIN si la orden no está en `DRAFT` |
+| Cancelar | `POST /api/v1/purchase-orders/{id}/cancel` | `204` | STANDARD o ADMIN | Actor `ACTIVE`; un STANDARD solo cancela borradores propios; ADMIN si la orden no está en `DRAFT` |
 
 El actor sale siempre del principal que crea `SessionAuthenticationFilter` (rol y estado leídos de la base en cada
 petición); las rutas de transición no leen cuerpo, así que ningún `userId`, rol o estado enviado por el cliente

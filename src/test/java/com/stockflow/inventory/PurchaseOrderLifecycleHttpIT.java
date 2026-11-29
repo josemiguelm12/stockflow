@@ -38,7 +38,8 @@ class PurchaseOrderLifecycleHttpIT extends AbstractPostgresIT {
     private static final String PASSWORD = "Passw0rd-secret";
     private static final String ADMIN_EMAIL = "po-http-admin@example.test";
     private static final String STANDARD_EMAIL = "po-http-standard@example.test";
-    private static final List<String> EMAILS = List.of(ADMIN_EMAIL, STANDARD_EMAIL);
+    private static final String OTHER_EMAIL = "po-http-other@example.test";
+    private static final List<String> EMAILS = List.of(ADMIN_EMAIL, STANDARD_EMAIL, OTHER_EMAIL);
     private static final String ORDERS = "/api/v1/purchase-orders/";
     private static final Instant CREATED_AT = Instant.parse("2026-02-03T04:05:06.789Z");
     private static final Pattern ACCESS_TOKEN = Pattern.compile("\"accessToken\":\"([^\"]+)\"");
@@ -52,16 +53,20 @@ class PurchaseOrderLifecycleHttpIT extends AbstractPostgresIT {
     private final List<UUID> seededOrders = new ArrayList<>();
 
     private UUID adminId;
+    private UUID standardId;
     private String admin;
     private String standard;
+    private String other;
 
     @BeforeEach
     void prepare() throws Exception {
         deleteRows();
         adminId = createUser(ADMIN_EMAIL, "ADMIN");
-        createUser(STANDARD_EMAIL, "STANDARD");
+        standardId = createUser(STANDARD_EMAIL, "STANDARD");
         admin = token(ADMIN_EMAIL);
         standard = token(STANDARD_EMAIL);
+        createUser(OTHER_EMAIL, "STANDARD");
+        other = token(OTHER_EMAIL);
     }
 
     @AfterEach
@@ -85,7 +90,7 @@ class PurchaseOrderLifecycleHttpIT extends AbstractPostgresIT {
     void aStandardSubmitsAndAnAdminApprovesAndReceivesAndTheStateSurvivesANewConnection() throws Exception {
         // Arrange
         UUID supplier = UUID.randomUUID();
-        UUID order = seed("DRAFT", supplier);
+        UUID order = seedOwned("DRAFT", supplier, standardId);   // H03: el STANDARD envía su propia orden
 
         // Act
         int submitted = status(transition(order, "submit", standard));
@@ -116,7 +121,7 @@ class PurchaseOrderLifecycleHttpIT extends AbstractPostgresIT {
     @Test
     void submittingWithoutSupplierIs409AndTheRowStaysDraft() throws Exception {
         // Arrange
-        UUID order = seed("DRAFT", null);
+        UUID order = seedOwned("DRAFT", null, standardId);
         Map<String, Object> before = row(order);
 
         // Act
@@ -130,7 +135,7 @@ class PurchaseOrderLifecycleHttpIT extends AbstractPostgresIT {
     @Test
     void cancellationFollowsTheRolePolicyOfTheLockedState() throws Exception {
         // Arrange
-        UUID draft = seed("DRAFT", null);
+        UUID draft = seedOwned("DRAFT", null, standardId);   // H03: el STANDARD cancela su propio borrador
         UUID submitted = seed("SUBMITTED", UUID.randomUUID());
         UUID approved = seed("APPROVED", UUID.randomUUID());
 
@@ -151,6 +156,32 @@ class PurchaseOrderLifecycleHttpIT extends AbstractPostgresIT {
         assertThat(approvedAfterStandard).isEqualTo("APPROVED");
         assertThat(List.of(submittedByAdmin, approvedByAdmin)).containsOnly(204);
         assertThat(List.of(state(draft), state(submitted), state(approved))).containsOnly("CANCELLED");
+    }
+
+    /** H03 por HTTP: un STANDARD ajeno recibe 403 al enviar o cancelar, y la fila (estado y fechas) no cambia. */
+    @Test
+    void h03_aStandardCannotSubmitOrCancelAnotherUsersOrderAndTheRowIsUntouched() throws Exception {
+        // Arrange
+        UUID draft = seedOwned("DRAFT", UUID.randomUUID(), standardId);
+        UUID historical = seed("DRAFT", UUID.randomUUID());
+        Map<String, Object> before = row(draft);
+        Map<String, Object> historicalBefore = row(historical);
+
+        // Act
+        MvcResult submit = transition(draft, "submit", other);
+        MvcResult cancel = transition(draft, "cancel", other);
+        MvcResult historicalSubmit = transition(historical, "submit", standard);
+        MvcResult historicalCancel = transition(historical, "cancel", standard);
+
+        // Assert
+        assertProblem(submit, 403);
+        assertProblem(cancel, 403);
+        assertProblem(historicalSubmit, 403);
+        assertProblem(historicalCancel, 403);
+        assertThat(row(draft)).isEqualTo(before);
+        assertThat(row(historical)).isEqualTo(historicalBefore);
+        assertThat(status(transition(draft, "submit", standard))).isEqualTo(204);
+        assertThat(status(transition(historical, "submit", admin))).isEqualTo(204);
     }
 
     @Test
@@ -232,6 +263,12 @@ class PurchaseOrderLifecycleHttpIT extends AbstractPostgresIT {
     }
 
     // ---- utilidades ----
+
+    private UUID seedOwned(String state, UUID supplier, UUID owner) {
+        UUID id = seed(state, supplier);
+        jdbc.update("UPDATE purchase_orders SET owner_user_id = ? WHERE id = ?", owner, id);
+        return id;
+    }
 
     private UUID seed(String state, UUID supplier) {
         UUID id = UUID.randomUUID();
