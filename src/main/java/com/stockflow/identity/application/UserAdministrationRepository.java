@@ -9,7 +9,12 @@ import java.util.UUID;
 public interface UserAdministrationRepository {
 
     /** Usuario tal como lo ve la administración. {@code everActivated} = activation_completed_at no nulo. */
-    record ManagedUser(UUID id, String email, String role, String accountStatus, boolean everActivated) {
+    record ManagedUser(UUID id, String email, String role, String accountStatus, boolean everActivated,
+                       boolean passwordResetRequired) {
+
+        public ManagedUser(UUID id, String email, String role, String accountStatus, boolean everActivated) {
+            this(id, email, role, accountStatus, everActivated, false);
+        }
 
         @Override
         public String toString() {

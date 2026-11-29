@@ -57,11 +57,13 @@ class PermissionApplicationTest {
 
     // Los avisos se prueban en PermissionNotificationTriggersTest; aquí solo se comprueba el flujo de negocio.
     private final PermissionEventNotifier notifier = mock(PermissionEventNotifier.class);
+    // La auditoría se prueba en AuditedEventsTest; aquí solo se comprueba el flujo de negocio.
+    private final com.stockflow.audit.application.AuditTrail audit = mock(com.stockflow.audit.application.AuditTrail.class);
 
     private final CreatePermissionRequest create = new CreatePermissionRequest(users, requests, clock, notifier);
     private final ListPendingPermissionRequests list = new ListPendingPermissionRequests(users, requests);
-    private final ApprovePermissionRequest approve = new ApprovePermissionRequest(users, requests, grants, clock, notifier);
-    private final RejectPermissionRequest reject = new RejectPermissionRequest(users, requests, clock, notifier);
+    private final ApprovePermissionRequest approve = new ApprovePermissionRequest(users, requests, grants, clock, notifier, audit);
+    private final RejectPermissionRequest reject = new RejectPermissionRequest(users, requests, clock, notifier, audit);
     private final PermissionChecker checker = new PermissionChecker(grants);
 
     {

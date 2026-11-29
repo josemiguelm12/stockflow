@@ -47,11 +47,12 @@ class PermissionNotificationTriggersTest {
     private final UserPermissionRepository grants = mock(UserPermissionRepository.class);
     private final PermissionEventNotifier notifier = mock(PermissionEventNotifier.class);
     private final Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    private final com.stockflow.audit.application.AuditTrail audit = mock(com.stockflow.audit.application.AuditTrail.class);
 
     private final CreatePermissionRequest create = new CreatePermissionRequest(users, requests, clock, notifier);
     private final ApprovePermissionRequest approve = new ApprovePermissionRequest(users, requests, grants, clock,
-            notifier);
-    private final RejectPermissionRequest reject = new RejectPermissionRequest(users, requests, clock, notifier);
+            notifier, audit);
+    private final RejectPermissionRequest reject = new RejectPermissionRequest(users, requests, clock, notifier, audit);
 
     @BeforeEach
     void actors() {

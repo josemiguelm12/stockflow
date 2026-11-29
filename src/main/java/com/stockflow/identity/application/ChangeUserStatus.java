@@ -1,10 +1,13 @@
 package com.stockflow.identity.application;
 
+import com.stockflow.audit.application.AuditTrail;
+import com.stockflow.audit.domain.AuditAction;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -23,11 +26,14 @@ public class ChangeUserStatus {
     private final UserAdministrationRepository admins;
     private final SessionRepository sessions;
     private final Clock clock;
+    private final AuditTrail audit;
 
-    ChangeUserStatus(UserAdministrationRepository admins, SessionRepository sessions, Clock clock) {
+    ChangeUserStatus(UserAdministrationRepository admins, SessionRepository sessions, Clock clock,
+                     AuditTrail audit) {
         this.admins = admins;
         this.sessions = sessions;
         this.clock = clock;
+        this.audit = audit;
     }
 
     /**
@@ -61,6 +67,8 @@ public class ChangeUserStatus {
             }
             admins.updateStatus(targetId, DISABLED, now);
             sessions.revokeAllForUser(targetId, now);
+            audit.record(actorId, AuditAction.USER_DEACTIVATED, targetId,
+                    Map.of("accountStatus", ACTIVE), Map.of("accountStatus", DISABLED));
             AdminAudit.record(ACTION, actorId, targetId, "disabled");
             return;
         }
@@ -73,6 +81,8 @@ public class ChangeUserStatus {
             throw conflict(ACTION, actorId, targetId, "invalid_transition");
         }
         admins.updateStatus(targetId, ACTIVE, now);
+        audit.record(actorId, AuditAction.USER_REACTIVATED, targetId,
+                Map.of("accountStatus", DISABLED), Map.of("accountStatus", ACTIVE));
         AdminAudit.record(ACTION, actorId, targetId, "reactivated");
     }
 }

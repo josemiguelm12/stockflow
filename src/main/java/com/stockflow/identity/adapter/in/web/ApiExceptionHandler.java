@@ -1,5 +1,7 @@
 package com.stockflow.identity.adapter.in.web;
 
+import com.stockflow.audit.application.AuditAccessDeniedException;
+import com.stockflow.audit.application.InvalidAuditQueryException;
 import com.stockflow.identity.application.AdminActorNotAuthorizedException;
 import com.stockflow.identity.application.AdminConflictException;
 import com.stockflow.identity.application.EmailAlreadyRegisteredException;
@@ -54,6 +56,18 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InvalidInputException.class)
     ProblemDetail invalidInput(InvalidInputException ex) {
         return validationProblem(List.of(Map.of("field", ex.field(), "message", ex.getMessage())));
+    }
+
+    @ExceptionHandler(InvalidAuditQueryException.class)
+    ProblemDetail invalidAuditQuery(InvalidAuditQueryException ex) {
+        return validationProblem(List.of(Map.of("field", ex.field(), "message", ex.getMessage())));
+    }
+
+    @ExceptionHandler(AuditAccessDeniedException.class)
+    ProblemDetail auditAccessDenied() {
+        ProblemDetail problem = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
+        problem.setTitle("Forbidden");
+        return problem;
     }
 
     @ExceptionHandler(EmailAlreadyRegisteredException.class)

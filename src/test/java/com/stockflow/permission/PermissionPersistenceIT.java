@@ -118,8 +118,8 @@ class PermissionPersistenceIT extends AbstractPostgresIT {
         List<String> versions = jdbc.queryForList(history, String.class);
 
         // Assert
-        // P5 añade V5 como migración nueva: V1 a V4 siguen intactas y en el mismo orden.
-        assertThat(versions).containsExactly("1", "2", "3", "4", "5");
+        // P5 añade V5 y A4 añade V6 como migraciones nuevas: V1 a V5 siguen intactas y en el mismo orden.
+        assertThat(versions).containsExactly("1", "2", "3", "4", "5", "6");
         assertThat(jdbc.queryForObject(
                 "SELECT script FROM flyway_schema_history WHERE version = '3'", String.class))
                 .isEqualTo("V3__permission_management.sql");
@@ -129,6 +129,9 @@ class PermissionPersistenceIT extends AbstractPostgresIT {
         assertThat(jdbc.queryForObject(
                 "SELECT script FROM flyway_schema_history WHERE version = '5'", String.class))
                 .isEqualTo("V5__notifications_and_order_lifecycle.sql");
+        assertThat(jdbc.queryForObject(
+                "SELECT script FROM flyway_schema_history WHERE version = '6'", String.class))
+                .isEqualTo("V6__audit_logs.sql");
     }
 
     @Test

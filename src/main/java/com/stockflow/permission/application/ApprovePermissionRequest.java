@@ -1,5 +1,7 @@
 package com.stockflow.permission.application;
 
+import com.stockflow.audit.application.AuditTrail;
+import com.stockflow.audit.domain.AuditAction;
 import com.stockflow.identity.application.UserAdministrationRepository;
 import com.stockflow.permission.domain.PermissionRequest;
 import org.springframework.stereotype.Service;
@@ -7,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -24,9 +27,12 @@ public class ApprovePermissionRequest {
     private final UserPermissionRepository grants;
     private final Clock clock;
     private final PermissionEventNotifier notifier;
+    private final AuditTrail audit;
 
     ApprovePermissionRequest(UserAdministrationRepository users, PermissionRequestRepository requests,
-                             UserPermissionRepository grants, Clock clock, PermissionEventNotifier notifier) {
+                             UserPermissionRepository grants, Clock clock, PermissionEventNotifier notifier,
+                             AuditTrail audit) {
+        this.audit = audit;
         this.users = users;
         this.requests = requests;
         this.grants = grants;
@@ -51,11 +57,15 @@ public class ApprovePermissionRequest {
             throw new PermissionSelfResolutionException();
         }
         Instant now = clock.instant();
+        String previousStatus = request.status().name();
         request.approve(actorId, now);
         grants.save(new GrantedPermission(UUID.randomUUID(), request.requestedBy(), request.permissionCode(),
                 request.id(), now));
         request.apply(actorId, now);
         requests.save(request);
+        // Estado persistido al terminar: la aprobación se aplica en esta misma transacción (PENDING -> APPLIED).
+        audit.record(actorId, AuditAction.PERMISSION_REQUEST_APPROVED, request.id(),
+                Map.of("status", previousStatus), Map.of("status", request.status().name()));
         notifier.requestApproved(request);
     }
 }
