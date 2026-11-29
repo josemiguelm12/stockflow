@@ -180,3 +180,14 @@ Se reutiliza `outbound_emails`, su cifrado y worker separado. Una migración nue
 La zona horaria, intervalos, máximo de 366 días y valor predeterminado de 30 días quedan decididos. No quedan ambigüedades de requisitos para F1-F3; el límite técnico de SMTP está explícitamente aceptado y documentado.
 
 Los comandos de `AGENTS.md` se cotejaron con los comandos de Windows PowerShell y Docker Compose del README. `.env.example` se inspeccionó únicamente para nombres de variables; no se consultaron ni se divulgaron valores.
+
+## Criterios añadidos tras la auditoría A3 (H01, H02, H03)
+
+Estos criterios completan los anteriores; no cambian ningún RF.
+
+- **Motivo de rechazo (RF-NOT-02, H01):** el motivo no vacío tiene como máximo 1500 caracteres; con más, HTTP `400` y la solicitud sigue `PENDING`. Todo motivo aceptado se conserva completo en la solicitud, en la notificación interna y en el correo (la plantilla añade unos 70 caracteres, bajo el límite de 2000 del aviso). Verificación: límite exacto (1500) aceptado y límite más uno rechazado.
+- **Caracteres no almacenables (RD-07, H02):** el motivo no puede contener U+0000 (PostgreSQL no lo guarda en `text`): se rechaza con `400`, nunca `500`, antes de persistir. Tildes, saltos de línea, tabulaciones y emoji siguen siendo válidos.
+- **Propiedad de órdenes (RF-NOT-03, RF-REP-02, RF-REP-04, H03):** la regla de escritura sobre una orden es: un STANDARD envía y cancela solo órdenes propias; un ADMIN conserva sus facultades; una orden histórica sin propietario la opera solo un ADMIN. Un actor no autorizado recibe `403` y no cambia el estado ni las fechas. La propiedad se comprueba antes que el estado. Se conservan las restricciones previas de permisos, roles, proveedor y cancelación fuera de `DRAFT` por ADMIN.
+- **Integridad de métricas (RF-REP-02, H03):** `submitted_at` y `approved_at` solo los fija un actor autorizado sobre la orden, de modo que el reporte de eficiencia de un propietario no puede ser alterado por terceros. El reporte no expone datos ajenos; esto protege el dato de origen.
+- **Pruebas exigidas:** límites exactos, entradas inválidas (vacío, solo espacios, NUL) y operaciones de un usuario sobre recursos ajenos o históricos, con regresión unitaria por hallazgo.
+- **Decisiones abiertas detectadas en la auditoría (sin cambio de comportamiento):** valor vacío de `desde`/`hasta`/`granularity` equivale a ausente, y una orden aprobada y luego cancelada sigue contando en `approvedCount` (la métrica mide aprobaciones ocurridas por `approved_at`).

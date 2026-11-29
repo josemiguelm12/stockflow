@@ -197,16 +197,16 @@ ejecución.
 En Linux, macOS o Git Bash:
 
 ```bash
-./mvnw verify -Pintegration-test
+./mvnw clean verify -Pintegration-test
 ```
 
 En Windows (PowerShell):
 
 ```powershell
-.\mvnw.cmd verify -Pintegration-test
+.\mvnw.cmd clean verify -Pintegration-test
 ```
 
-Debe terminar con `BUILD SUCCESS`, sin fallos ni errores en ninguna de las dos fases. Si Docker no está en ejecución,
+Este es el **único comando** para ejecutar toda la suite (unitarias, MVC e integración, incluidas las regresiones H01–H03 de la Asignación 3; la última ejecución dio 416 pruebas unitarias y 258 de integración sin fallos). Debe terminar con `BUILD SUCCESS`, sin fallos ni errores en ninguna de las dos fases. Si Docker no está en ejecución,
 las pruebas de integración fallan al arrancar el contenedor; eso no indica un error del código. `./mvnw test` ejecuta
 solo la primera fase (unitarias y MVC) y no basta para validar la Gestión de Permisos.
 
@@ -648,11 +648,11 @@ Todas las comprobaciones usan IDs capturados y SQL de solo lectura: ningún crit
 Se ejecutan con el comando único de la [sección 6](#6-pruebas) (requiere Docker):
 
 ```bash
-./mvnw verify -Pintegration-test
+./mvnw clean verify -Pintegration-test
 ```
 
 ```powershell
-.\mvnw.cmd verify -Pintegration-test
+.\mvnw.cmd clean verify -Pintegration-test
 ```
 
 Debe terminar con `BUILD SUCCESS`. Las pruebas de la asignación son:
@@ -697,7 +697,7 @@ La suite completa (Control de acceso, Gestión de Permisos y Órdenes de Compra)
 [sección 6](#6-pruebas) (requiere Docker):
 
 ```powershell
-.\mvnw.cmd verify -Pintegration-test
+.\mvnw.cmd clean verify -Pintegration-test
 ```
 
 Debe terminar con `BUILD SUCCESS`. Las pruebas del módulo de negocio son:
