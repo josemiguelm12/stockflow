@@ -62,4 +62,38 @@ class RejectionReasonRegressionTest {
         assertThat(request.status()).isEqualTo(PENDING);
         assertThat(request.rejectionReason()).isEmpty();
     }
+
+    // ---- H02 ----
+
+    @Test
+    @DisplayName("H02: un motivo corto con carácter NUL se rechaza y la solicitud sigue PENDING")
+    void h02_aShortReasonContainingNulIsRefusedAndTheRequestStaysPending() {
+        // Arrange
+        PermissionRequest request = pending();
+        String reason = "mal\u0000motivo";
+
+        // Act
+        Throwable thrown = catchThrowable(() -> request.reject(DECIDER, DECIDED_AT, reason));
+
+        // Assert
+        assertThat(thrown).isInstanceOf(InvalidPermissionRequestException.class)
+                .hasMessage("rejectionReason contains invalid characters");
+        assertThat(request.status()).isEqualTo(PENDING);
+        assertThat(request.rejectionReason()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("H02: tildes, saltos de línea y tabulaciones siguen siendo motivos válidos")
+    void h02_legitimateAccentsAndLineBreaksAreStillAccepted() {
+        // Arrange
+        PermissionRequest request = pending();
+        String reason = "Justificación insuficiente:\r\n\t1) falta área\n2) ñandú – “comillas” 😀";
+
+        // Act
+        request.reject(DECIDER, DECIDED_AT, reason);
+
+        // Assert
+        assertThat(request.status()).isEqualTo(REJECTED);
+        assertThat(request.rejectionReason()).contains(reason);
+    }
 }

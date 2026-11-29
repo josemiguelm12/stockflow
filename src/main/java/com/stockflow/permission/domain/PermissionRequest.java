@@ -136,6 +136,10 @@ public final class PermissionRequest {
         if (reason.length() > MAX_REASON_LENGTH) {
             throw new InvalidPermissionRequestException("rejectionReason is too long");
         }
+        // PostgreSQL no puede guardar U+0000 en columnas text: sin esta guarda el INSERT fallaba con un 500.
+        if (reason.indexOf('\u0000') >= 0) {
+            throw new InvalidPermissionRequestException("rejectionReason contains invalid characters");
+        }
     }
 
     /** El mensaje nunca incluye el motivo recibido. */
