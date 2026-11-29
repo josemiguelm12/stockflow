@@ -18,6 +18,13 @@ import static com.stockflow.permission.domain.PermissionRequestStatus.REJECTED;
  */
 public final class PermissionRequest {
 
+    /**
+     * Longitud máxima (en caracteres) del motivo de un rechazo nuevo. El aviso interno admite 2000 caracteres y su
+     * plantilla añade unos 70 (permiso + «Motivo: »): 1500 deja holgura, así que todo motivo aceptado cabe completo
+     * en la solicitud, el aviso y el correo.
+     */
+    public static final int MAX_REASON_LENGTH = 1500;
+
     private final UUID id;
     private final UUID requestedBy;
     private final PermissionCode permissionCode;
@@ -77,6 +84,7 @@ public final class PermissionRequest {
     /** El rechazo solo se completa con un motivo escrito: no nulo, no vacío y no compuesto solo por espacios. */
     public void reject(UUID rejectedBy, Instant rejectedAt, String reason) {
         requireValidReason(reason);
+        requireReasonWithinLimit(reason);
         decide(REJECTED, rejectedBy, rejectedAt, reason);
     }
 
@@ -118,6 +126,16 @@ public final class PermissionRequest {
     /** Ambos valores presentes si {@code expected}; ambos ausentes en caso contrario. */
     private static boolean presence(Object actor, Instant at, boolean expected) {
         return (actor != null) == expected && (at != null) == expected;
+    }
+
+    /**
+     * Solo para decisiones nuevas: las solicitudes ya rechazadas se reconstruyen sin este tope. El mensaje nunca
+     * incluye el motivo recibido.
+     */
+    private static void requireReasonWithinLimit(String reason) {
+        if (reason.length() > MAX_REASON_LENGTH) {
+            throw new InvalidPermissionRequestException("rejectionReason is too long");
+        }
     }
 
     /** El mensaje nunca incluye el motivo recibido. */
