@@ -1,10 +1,13 @@
 package com.stockflow.identity.application;
 
+import com.stockflow.audit.application.AuditTrail;
+import com.stockflow.audit.domain.AuditAction;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 import static com.stockflow.identity.application.AdminGuard.ACTIVE;
@@ -19,13 +22,15 @@ public class ForcePasswordReset {
     private final PasswordResetIssuer issuer;
     private final SessionRepository sessions;
     private final Clock clock;
+    private final AuditTrail audit;
 
     ForcePasswordReset(UserAdministrationRepository admins, PasswordResetIssuer issuer, SessionRepository sessions,
-                       Clock clock) {
+                       Clock clock, AuditTrail audit) {
         this.admins = admins;
         this.issuer = issuer;
         this.sessions = sessions;
         this.clock = clock;
+        this.audit = audit;
     }
 
     /**
@@ -45,6 +50,10 @@ public class ForcePasswordReset {
         admins.requirePasswordReset(targetId, now);
         issuer.issue(targetId, target.email(), now);
         sessions.revokeAllForUser(targetId, now);
+        // Solo un indicador de estado: ni hash, ni token, ni enlace.
+        audit.record(actorId, AuditAction.PASSWORD_RESET_FORCED_BY_ADMIN, targetId,
+                Map.of("passwordResetRequired", target.passwordResetRequired()),
+                Map.of("passwordResetRequired", true));
         AdminAudit.record(ACTION, actorId, targetId, "queued");
     }
 }

@@ -1,5 +1,7 @@
 package com.stockflow.identity.application;
 
+import com.stockflow.audit.application.AuditTrail;
+import com.stockflow.audit.domain.AuditAction;
 import com.stockflow.identity.domain.ActivationToken;
 import com.stockflow.identity.domain.PasswordPolicy;
 import org.springframework.stereotype.Service;
@@ -7,6 +9,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -17,9 +20,11 @@ public class ResetPassword {
     private final SessionRepository sessions;
     private final PasswordHasher hasher;
     private final Clock clock;
+    private final AuditTrail audit;
 
     ResetPassword(PasswordResetTokenRepository tokens, UserRepository users, SessionRepository sessions,
-                  PasswordHasher hasher, Clock clock) {
+                  PasswordHasher hasher, Clock clock, AuditTrail audit) {
+        this.audit = audit;
         this.tokens = tokens;
         this.users = users;
         this.sessions = sessions;
@@ -48,5 +53,10 @@ public class ResetPassword {
         users.updatePassword(userId, hasher.hash(newPassword), now);
         tokens.invalidatePending(userId, now);
         sessions.revokeAllForUser(userId, now);
+        // El actor es el dueño del token ya consumido y validado, nunca un identificador del cliente. Solo
+        // indicadores de estado: ni contraseña, ni hash, ni token.
+        audit.record(userId, AuditAction.PASSWORD_RESET_COMPLETED_BY_SELF, userId,
+                Map.of("recoveryPending", true, "passwordChanged", false),
+                Map.of("recoveryPending", false, "passwordChanged", true));
     }
 }

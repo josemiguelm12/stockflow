@@ -1,9 +1,12 @@
 package com.stockflow.identity.application;
 
+import com.stockflow.audit.application.AuditTrail;
+import com.stockflow.audit.domain.AuditAction;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -20,10 +23,12 @@ public class ChangeUserRole {
 
     private final UserAdministrationRepository admins;
     private final Clock clock;
+    private final AuditTrail audit;
 
-    ChangeUserRole(UserAdministrationRepository admins, Clock clock) {
+    ChangeUserRole(UserAdministrationRepository admins, Clock clock, AuditTrail audit) {
         this.admins = admins;
         this.clock = clock;
+        this.audit = audit;
     }
 
     /**
@@ -51,6 +56,8 @@ public class ChangeUserRole {
             throw conflict(ACTION, actorId, targetId, "last_active_admin");
         }
         admins.updateRole(targetId, role, clock.instant());
+        audit.record(actorId, AuditAction.USER_ROLE_CHANGED, targetId,
+                Map.of("role", target.role()), Map.of("role", role));
         AdminAudit.record(ACTION, actorId, targetId, "changed_to_" + role);
     }
 }

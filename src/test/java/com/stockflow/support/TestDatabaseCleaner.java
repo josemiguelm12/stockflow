@@ -15,6 +15,8 @@ public final class TestDatabaseCleaner {
     }
 
     public static void clean(JdbcTemplate jdbc) {
+        // Historial inmutable (trigger append-only): solo TRUNCATE lo vacía, y solo aquí, en la base efímera de pruebas.
+        jdbc.execute("TRUNCATE TABLE audit_logs");
         jdbc.update("DELETE FROM financial_extraction_drafts");
         jdbc.update("DELETE FROM documents");
         jdbc.update("DELETE FROM notifications");

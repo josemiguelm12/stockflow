@@ -172,6 +172,7 @@ Resumen de todas las rutas. El detalle de cada una está en las secciones 7 a 10
 | PATCH | `/api/v1/admin/users/{id}/status` | Bearer ADMIN | `{"accountStatus"}` | `204`; conflicto `409`; inexistente `404` |
 | POST | `/api/v1/admin/users/{id}/force-password-reset` | Bearer ADMIN | Sin cuerpo | `202`; cualquier cuerpo `400`; cuenta no activa `409` |
 | GET | `/api/v1/admin/outbound-emails?state=&page=0&size=20` | Bearer ADMIN | — | `200` página de entregas del outbox (sección 7.1); `state` opcional `PENDING`/`SENT`/`FAILED`, otro valor `400`; STANDARD `403`; anónimo `401` |
+| GET | `/api/v1/admin/audit-logs?userId=&entityType=&desde=&hasta=&page=0&size=20` | Bearer ADMIN | — | `200` página del historial de auditoría (sección 20); STANDARD `403`; anónimo `401`; filtros inválidos `400` |
 | GET | `/api/v1/reports/permission-requests?desde=&hasta=&granularity=` | Bearer | — | `200` conteo de solicitudes por período y estado (sección 18); rango inválido `400`; anónimo `401` |
 | GET | `/api/v1/reports/purchase-order-approval-efficiency?desde=&hasta=&granularity=` | Bearer | — | `200` eficiencia de aprobación de órdenes (sección 18); rango inválido `400`; anónimo `401` |
 | POST | `/api/v1/permission-requests` | Bearer | `{"permissionCode":"PURCHASE_ORDER_CREATE"}` | `201 {"id","status":"PENDING"}`; código ausente o desconocido `400` |
@@ -1019,3 +1020,112 @@ El ADMIN ve agregados globales y el STANDARD solo los suyos; sin token, `401`.
   correo puede reenviarse.
 - **Datos históricos:** las órdenes anteriores a la Práctica 5 no tienen propietario ni fechas de envío/aprobación; no
   generan avisos y quedan fuera del reporte de eficiencia.
+
+## 20. Auditoría (Asignación 4)
+
+StockFlow conserva un historial de auditoría **inmutable** de nueve acciones sensibles. Solo un ADMIN puede
+consultarlo, con `GET /api/v1/admin/audit-logs`. La tabla es `audit_logs` (migración `V6__audit_logs.sql`; V1–V5 no
+cambian).
+
+### 20.1 Qué contiene cada registro (RF-AUD-01)
+
+| Campo | Significado |
+|---|---|
+| `id` | Identificador único del registro (UUID generado por el servidor). |
+| `userId` | Usuario que ejecutó la acción, tomado de la sesión (en la recuperación sin sesión, del dueño del token ya validado). |
+| `action` | Una de las nueve acciones de la tabla siguiente. |
+| `entityType` | `PERMISSION_REQUEST`, `DOCUMENT` o `USER`. |
+| `entityId` | Identificador de la entidad afectada. |
+| `occurredAt` | Fecha y hora en UTC. |
+| `previousValue` / `newValue` | Objeto JSON (JSONB) con **solo** los campos permitidos para esa acción (sección 20.4). |
+
+### 20.2 Cómo provocar cada uno de los nueve eventos
+
+Use las funciones `Api`, `Status`, `Login` y `MailToken` de la [sección 19.2](#192-primer-admin-usuarios-y-tokens) y los
+usuarios `$admin` y `$std` (un STANDARD activo). `<id-usuario>` es el `id` que devuelve `GET /admin/users`.
+
+| # | `action` | Cómo provocarlo | `previousValue` → `newValue` |
+|---|---|---|---|
+| 1 | `PERMISSION_REQUEST_APPROVED` | El STANDARD crea una solicitud (`Api Post "/permission-requests" $std '{"permissionCode":"PURCHASE_ORDER_CREATE"}'`) y un ADMIN la aprueba: `Api Post "/permission-requests/<id>/approve" $admin` | `{"status":"PENDING"}` → `{"status":"APPLIED"}` |
+| 2 | `PERMISSION_REQUEST_REJECTED` | Con otra solicitud: `Api Post "/permission-requests/<id>/reject" $admin '{"reason":"<motivo>"}'` | `{"status":"PENDING"}` → `{"status":"REJECTED"}` (el motivo no se copia al historial) |
+| 3 | `DOCUMENT_UPLOADED` | `curl.exe -X POST -H "Authorization: Bearer $std" -F "file=@factura.png;type=image/png" "$api/documents"` | `{"exists":false}` → `{"exists":true,"deleted":false,"mediaType":"image/png","sizeBytes":<n>}` |
+| 4 | `DOCUMENT_DELETED` | `Invoke-RestMethod -Method Delete -Headers @{Authorization="Bearer $std"} "$api/documents/<id-documento>"` | `{"exists":true,"deleted":false}` → `{"exists":true,"deleted":true}` |
+| 5 | `USER_ROLE_CHANGED` | `Api Patch "/admin/users/<id-usuario>/role" $admin '{"role":"ADMIN"}'` | `{"role":"STANDARD"}` → `{"role":"ADMIN"}` |
+| 6 | `USER_DEACTIVATED` | `Api Patch "/admin/users/<id-usuario>/status" $admin '{"accountStatus":"DISABLED"}'` | `{"accountStatus":"ACTIVE"}` → `{"accountStatus":"DISABLED"}` |
+| 7 | `USER_REACTIVATED` | `Api Patch "/admin/users/<id-usuario>/status" $admin '{"accountStatus":"ACTIVE"}'` | `{"accountStatus":"DISABLED"}` → `{"accountStatus":"ACTIVE"}` |
+| 8 | `PASSWORD_RESET_COMPLETED_BY_SELF` | El propio usuario completa la recuperación: `Api Post "/auth/password/forgot" $null '{"email":"<email>"}'`, espere el correo y `Api Post "/auth/password/reset" $null (@{token=(MailToken "<email>"); newPassword="<nueva-clave>"} \| ConvertTo-Json)` | `{"recoveryPending":true,"passwordChanged":false}` → `{"recoveryPending":false,"passwordChanged":true}` |
+| 9 | `PASSWORD_RESET_FORCED_BY_ADMIN` | `Api Post "/admin/users/<id-usuario>/force-password-reset" $admin` | `{"passwordResetRequired":<antes>}` → `{"passwordResetRequired":true}` |
+
+Los eventos 8 y 9 se distinguen por `action` y por `userId`: en el 9 el actor es el ADMIN que lo fuerza y la entidad
+es el usuario afectado; en el 8 el actor y la entidad son el propio usuario. **Solicitar** la recuperación
+(`/auth/password/forgot`) no genera registro: solo lo genera **completarla**. El cambio de contraseña con sesión
+(`/auth/password/change`) no es uno de los nueve eventos y no se audita.
+
+Una operación rechazada, idempotente (por ejemplo, pedir el rol que el usuario ya tiene) o revertida **no** crea
+registro.
+
+### 20.3 Consultar el historial (RF-AUD-07)
+
+```powershell
+Api Get "/admin/audit-logs" $admin                                   # los más recientes primero, página 0, 20 por página
+Api Get "/admin/audit-logs?userId=<id-usuario>" $admin               # acciones ejecutadas por ese usuario
+Api Get "/admin/audit-logs?entityType=DOCUMENT" $admin               # PERMISSION_REQUEST, DOCUMENT o USER
+Api Get "/admin/audit-logs?desde=2026-03-05&hasta=2026-03-06" $admin # el día completo 2026-03-05 (UTC)
+Api Get "/admin/audit-logs?desde=2026-03-05T10:00:00Z&hasta=2026-03-05T11:00:00Z" $admin   # una hora concreta
+Api Get "/admin/audit-logs?userId=<id>&entityType=USER&desde=2026-03-01&hasta=2026-04-01&page=0&size=50" $admin  # combinados
+```
+
+| Parámetro | Regla |
+|---|---|
+| `userId` | UUID del usuario que ejecutó la acción. Otro valor es `400`. |
+| `entityType` | `PERMISSION_REQUEST`, `DOCUMENT` o `USER` (mayúsculas). Otro valor es `400`. |
+| `desde` | Inclusivo. `yyyy-MM-dd` (medianoche UTC) o instante ISO-8601 con zona. |
+| `hasta` | **Exclusivo**. Mismo formato. `desde` posterior a `hasta` es `400`. |
+| `page`, `size` | Página desde 0; `size` de 1 a 100 (por defecto 20). Fuera de rango es `400`. |
+
+Los filtros se combinan con AND y son opcionales. Se usan las convenciones temporales de los reportes (sección 18):
+UTC e intervalo `[desde, hasta)`. **Para consultar un día completo, use ese día como `desde` y el día siguiente como
+`hasta`** (`desde=2026-03-05&hasta=2026-03-06`); poner el mismo día en ambos devuelve un intervalo vacío. A diferencia de
+los reportes, no hay rango por defecto ni límite de 366 días: sin `desde`/`hasta` se devuelve todo el historial,
+paginado. Un parámetro desconocido se ignora y nunca cambia el actor.
+
+Respuesta `200`: `{"items":[{"id","userId","action","entityType","entityId","occurredAt","previousValue","newValue"}],"page","size","totalElements","totalPages"}`.
+
+### 20.4 Acceso y representación de los valores
+
+- **ADMIN activo:** `200`. **STANDARD:** `403`. **Sin Bearer válido:** `401`. **Filtros inválidos:** `400`.
+- La regla se aplica dos veces: en la configuración HTTP (`SecurityConfig`) y dentro del caso de uso `ListAuditLogs`, que
+  vuelve a comprobar en la base que el actor es un ADMIN activo (cubre invocaciones directas y a un ADMIN degradado con
+  un token todavía válido).
+- `previousValue` y `newValue` son objetos planos con una **lista cerrada de campos por acción** (`status`, `role`,
+  `accountStatus`, `exists`, `deleted`, `mediaType`, `sizeBytes`, `recoveryPending`, `passwordChanged`,
+  `passwordResetRequired`). Nunca se serializa una entidad completa ni se acepta un campo fuera de la lista. Nunca
+  contienen contraseñas, hashes, tokens, enlaces, códigos de recuperación, correos, nombres de archivo ni contenido
+  binario: las contraseñas solo se representan con indicadores de estado (`passwordChanged`,
+  `passwordResetRequired`). En un alta de documento la inexistencia previa es explícita: `{"exists":false}`.
+
+### 20.5 Atomicidad e inmutabilidad
+
+- **Misma transacción:** cada registro se inserta dentro de la transacción de la operación, después de que esta haya tenido
+  éxito. Si la escritura de auditoría falla, se revierte el cambio de negocio (la solicitud sigue `PENDING`, el rol no
+  cambia, etc.). El componente que escribe exige una transacción abierta (`MANDATORY`).
+- **Subida de documentos:** el binario se guarda antes del commit; si la transacción se revierte (por ejemplo, porque falló
+  la auditoría), el archivo físico se descarta tras el rollback.
+- **Solo inserción y consulta:** `AuditLogRepository` ofrece únicamente `insert`, `find` y `count`; no existen casos de uso
+  ni endpoints de modificación o borrado (`PUT`, `PATCH`, `DELETE`, `POST` sobre `/admin/audit-logs` no existen y la configuración deny-by-default los rechaza con `403`, incluso a un ADMIN). En
+  PostgreSQL, un disparador `BEFORE UPDATE OR DELETE` rechaza cualquier `UPDATE` o `DELETE` sobre `audit_logs`.
+- **Sin cascada:** `audit_logs` no tiene claves foráneas, así que borrar usuarios, solicitudes o documentos nunca elimina
+  historial. El historial se conserva aunque la entidad desaparezca.
+- **Dependencias:** el módulo `audit` no depende de ningún módulo de negocio; los módulos de negocio dependen de su puerto
+  `AuditTrail`.
+
+### 20.6 Pruebas de la Asignación 4
+
+Las pruebas focalizadas se ejecutan con:
+
+```powershell
+.\mvnw.cmd test "-Dtest=AuditEntryTest,ListAuditLogsTest,AuditLogWebTest,AuditedUserAdministrationTest,AuditedPasswordResetTest,AuditedPermissionDecisionsTest,AuditedDocumentOperationsTest"
+.\mvnw.cmd verify -Pintegration-test "-Dtest=NONE" "-Dit.test=AuditPersistenceIT" "-Dsurefire.failIfNoSpecifiedTests=false"
+```
+
+La suite completa sigue siendo `.\mvnw.cmd clean verify -Pintegration-test`.

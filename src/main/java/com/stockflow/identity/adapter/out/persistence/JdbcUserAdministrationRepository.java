@@ -20,14 +20,16 @@ class JdbcUserAdministrationRepository implements UserAdministrationRepository {
     private static final long ADMIN_MEMBERSHIP_LOCK_KEY = 4_172_603_311_904_218_731L;
 
     private static final String MANAGED_COLUMNS =
-            "id, email_normalized, role, account_status, activation_completed_at IS NOT NULL AS ever_activated";
+            "id, email_normalized, role, account_status, activation_completed_at IS NOT NULL AS ever_activated, "
+                    + "password_reset_required";
 
     private static final RowMapper<ManagedUser> MANAGED = (rs, row) -> new ManagedUser(
             rs.getObject("id", UUID.class),
             rs.getString("email_normalized"),
             rs.getString("role"),
             rs.getString("account_status"),
-            rs.getBoolean("ever_activated"));
+            rs.getBoolean("ever_activated"),
+            rs.getBoolean("password_reset_required"));
 
     private final JdbcClient jdbc;
 
