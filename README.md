@@ -179,10 +179,10 @@ Resumen de todas las rutas. El detalle de cada una está en las secciones 7 a 10
 | POST | `/api/v1/permission-requests/{id}/approve` | Bearer ADMIN | Sin cuerpo | `204` (queda `APPLIED` y se concede el permiso); STANDARD `403`; inexistente `404`; ya resuelta o propia `409` |
 | POST | `/api/v1/permission-requests/{id}/reject` | Bearer ADMIN | `{"reason"}` | `204`; motivo ausente o en blanco `400`; STANDARD `403`; inexistente `404`; ya resuelta o propia `409` |
 | POST | `/api/v1/purchase-orders` | Bearer | `{"supplierId"}` opcional | `201 {"id"}` con el permiso `PURCHASE_ORDER_CREATE` concedido; sin él `403`, también para un ADMIN |
-| POST | `/api/v1/purchase-orders/{id}/submit` | Bearer STANDARD o ADMIN | Sin cuerpo | `204` (`DRAFT -> SUBMITTED`); sin proveedor o fuera de `DRAFT` `409`; inexistente `404` |
+| POST | `/api/v1/purchase-orders/{id}/submit` | Bearer STANDARD o ADMIN | Sin cuerpo | `204` (`DRAFT -> SUBMITTED`); STANDARD sobre una orden ajena o histórica sin propietario `403`; sin proveedor o fuera de `DRAFT` `409`; inexistente `404` |
 | POST | `/api/v1/purchase-orders/{id}/approve` | Bearer ADMIN | Sin cuerpo | `204` (`SUBMITTED -> APPROVED`); STANDARD `403`; inexistente `404`; otro estado `409` |
 | POST | `/api/v1/purchase-orders/{id}/receive` | Bearer ADMIN | Sin cuerpo | `204` (`APPROVED -> RECEIVED`); STANDARD `403`; inexistente `404`; otro estado `409` |
-| POST | `/api/v1/purchase-orders/{id}/cancel` | Bearer STANDARD o ADMIN | Sin cuerpo | `204` (`-> CANCELLED`); STANDARD fuera de `DRAFT` `403`; inexistente `404`; terminal `409` |
+| POST | `/api/v1/purchase-orders/{id}/cancel` | Bearer STANDARD o ADMIN | Sin cuerpo | `204` (`-> CANCELLED`); STANDARD fuera de `DRAFT` o sobre una orden ajena/histórica `403`; inexistente `404`; terminal `409` |
 
 Cualquier ruta o método que no esté en la tabla responde `401` sin credenciales o `403` con ellas. Además, el rate
 limiting de la sección 8 puede responder `429` en las rutas `/api/v1/**`.
@@ -197,16 +197,16 @@ ejecución.
 En Linux, macOS o Git Bash:
 
 ```bash
-./mvnw verify -Pintegration-test
+./mvnw clean verify -Pintegration-test
 ```
 
 En Windows (PowerShell):
 
 ```powershell
-.\mvnw.cmd verify -Pintegration-test
+.\mvnw.cmd clean verify -Pintegration-test
 ```
 
-Debe terminar con `BUILD SUCCESS`, sin fallos ni errores en ninguna de las dos fases. Si Docker no está en ejecución,
+Este es el **único comando** para ejecutar toda la suite (unitarias, MVC e integración, incluidas las regresiones H01–H03 de la Asignación 3; la última ejecución dio 416 pruebas unitarias y 258 de integración sin fallos). Debe terminar con `BUILD SUCCESS`, sin fallos ni errores en ninguna de las dos fases. Si Docker no está en ejecución,
 las pruebas de integración fallan al arrancar el contenedor; eso no indica un error del código. `./mvnw test` ejecuta
 solo la primera fase (unitarias y MVC) y no basta para validar la Gestión de Permisos.
 
@@ -648,11 +648,11 @@ Todas las comprobaciones usan IDs capturados y SQL de solo lectura: ningún crit
 Se ejecutan con el comando único de la [sección 6](#6-pruebas) (requiere Docker):
 
 ```bash
-./mvnw verify -Pintegration-test
+./mvnw clean verify -Pintegration-test
 ```
 
 ```powershell
-.\mvnw.cmd verify -Pintegration-test
+.\mvnw.cmd clean verify -Pintegration-test
 ```
 
 Debe terminar con `BUILD SUCCESS`. Las pruebas de la asignación son:
@@ -670,10 +670,10 @@ Cinco funcionalidades separables del módulo `inventory`, todas sobre la misma m
 | Funcionalidad | Ruta | Acceso | Efecto |
 |---|---|---|---|
 | `CreatePurchaseOrder` | `POST /api/v1/purchase-orders` | STANDARD o ADMIN activo **y** `PURCHASE_ORDER_CREATE` concedido | `201 {"id"}`, orden en `DRAFT`; `supplierId` opcional |
-| `SubmitPurchaseOrder` | `POST /api/v1/purchase-orders/{id}/submit` | STANDARD o ADMIN activo | `204`, `DRAFT -> SUBMITTED`; exige `supplierId` |
+| `SubmitPurchaseOrder` | `POST /api/v1/purchase-orders/{id}/submit` | ADMIN activo, o STANDARD propietario de la orden | `204`, `DRAFT -> SUBMITTED`; exige `supplierId` |
 | `ApprovePurchaseOrder` | `POST /api/v1/purchase-orders/{id}/approve` | ADMIN activo | `204`, `SUBMITTED -> APPROVED` |
 | `ReceivePurchaseOrder` | `POST /api/v1/purchase-orders/{id}/receive` | ADMIN activo | `204`, `APPROVED -> RECEIVED` |
-| `CancelPurchaseOrder` | `POST /api/v1/purchase-orders/{id}/cancel` | STANDARD o ADMIN activo; ADMIN si la orden ya salió de `DRAFT` | `204`, `DRAFT/SUBMITTED/APPROVED -> CANCELLED` |
+| `CancelPurchaseOrder` | `POST /api/v1/purchase-orders/{id}/cancel` | ADMIN activo; STANDARD solo borradores propios | `204`, `DRAFT/SUBMITTED/APPROVED -> CANCELLED` |
 
 - **Identidad:** el actor sale siempre del Bearer y su rol y estado se releen de la base en cada operación. Las rutas
   de transición no leen cuerpo: ningún `userId`, rol o estado enviado por el cliente influye.
@@ -697,7 +697,7 @@ La suite completa (Control de acceso, Gestión de Permisos y Órdenes de Compra)
 [sección 6](#6-pruebas) (requiere Docker):
 
 ```powershell
-.\mvnw.cmd verify -Pintegration-test
+.\mvnw.cmd clean verify -Pintegration-test
 ```
 
 Debe terminar con `BUILD SUCCESS`. Las pruebas del módulo de negocio son:

@@ -106,14 +106,18 @@ class PublishingPermissionEventNotifierTest {
     }
 
     @Test
-    void anOversizedReasonIsTruncatedOnlyInTheNoticeSoItStaysValid() {
+    void h01_aReasonOfTheMaximumLengthIsCarriedWholeAndTheNoticeStaysValid() {
+        // Arrange
         when(directory.findUser(REQUESTER)).thenReturn(Optional.of(recipient(REQUESTER)));
         var event = ArgumentCaptor.forClass(NotificationEvent.class);
+        String reason = "r".repeat(PermissionRequest.MAX_REASON_LENGTH);
 
-        notifier.requestRejected(request, "r".repeat(5000));
+        // Act
+        notifier.requestRejected(request, reason);
 
+        // Assert
         verify(publisher).publish(any(), event.capture());
-        assertThat(event.getValue().message()).hasSizeLessThanOrEqualTo(Notification.MAX_MESSAGE_LENGTH);
+        assertThat(event.getValue().message()).endsWith(reason).hasSizeLessThanOrEqualTo(Notification.MAX_MESSAGE_LENGTH);
         Notification.create(UUID.randomUUID(), REQUESTER, event.getValue().type(), event.getValue().title(),
                 event.getValue().message(), event.getValue().resourceType(), REQUEST_ID, Instant.now());
     }

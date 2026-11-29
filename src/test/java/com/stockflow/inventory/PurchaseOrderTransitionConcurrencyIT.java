@@ -205,6 +205,8 @@ class PurchaseOrderTransitionConcurrencyIT extends AbstractPostgresIT {
     void manySimultaneousSubmissionsSubmitOnlyOnce() throws Exception {
         // Arrange
         seed(PurchaseOrderStatus.DRAFT);
+        // H03: el STANDARD que compite es el propietario; los ADMIN conservan su facultad sobre cualquier orden.
+        jdbc.update("UPDATE purchase_orders SET owner_user_id = ? WHERE id = ?", STANDARD, ORDER_ID);
         List<Callable<String>> submissions = new ArrayList<>();
         for (int i = 0; i < 8; i++) {
             UUID actor = i % 2 == 0 ? STANDARD : FIRST_ADMIN;

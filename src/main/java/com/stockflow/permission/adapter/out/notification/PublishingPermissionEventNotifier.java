@@ -4,7 +4,6 @@ import com.stockflow.notification.application.NotificationEvent;
 import com.stockflow.notification.application.NotificationRecipient;
 import com.stockflow.notification.application.PublishNotification;
 import com.stockflow.notification.application.RecipientDirectory;
-import com.stockflow.notification.domain.Notification;
 import com.stockflow.notification.domain.NotificationResourceType;
 import com.stockflow.notification.domain.NotificationType;
 import com.stockflow.permission.application.PermissionEventNotifier;
@@ -51,8 +50,8 @@ class PublishingPermissionEventNotifier implements PermissionEventNotifier {
     public void requestRejected(PermissionRequest request, String reason) {
         String base = "Su solicitud del permiso " + request.permissionCode().name() + " fue rechazada. "
                 + REASON_PREFIX;
-        // El motivo se guarda literal en la solicitud; solo el texto del aviso se recorta si no cabe.
-        String message = base + Notification.truncate(reason, Notification.MAX_MESSAGE_LENGTH - base.length());
+        // El dominio limita el motivo (PermissionRequest.MAX_REASON_LENGTH) para que el aviso lo lleve completo.
+        String message = base + reason;
         publisher.publish(requesterOf(request), NotificationEvent.of(
                 NotificationType.PERMISSION_REQUEST_REJECTED, NotificationResourceType.PERMISSION_REQUEST,
                 request.id(), "Solicitud de permiso rechazada", message));

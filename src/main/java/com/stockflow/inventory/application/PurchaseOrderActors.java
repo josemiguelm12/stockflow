@@ -3,6 +3,8 @@ package com.stockflow.inventory.application;
 import com.stockflow.identity.application.UserAdministrationRepository;
 import com.stockflow.identity.application.UserAdministrationRepository.ManagedUser;
 
+import com.stockflow.inventory.domain.PurchaseOrder;
+
 import java.util.UUID;
 
 /**
@@ -28,6 +30,16 @@ final class PurchaseOrderActors {
 
     static void requireActiveAdmin(UserAdministrationRepository users, UUID actorId) {
         if (!isAdmin(requireActiveUser(users, actorId))) {
+            throw new PurchaseOrderActorNotAuthorizedException();
+        }
+    }
+
+    /**
+     * Propiedad de la orden (H03): un ADMIN opera cualquier orden; un STANDARD solo las suyas. Una orden histórica sin
+     * propietario no es de nadie: solo la opera un ADMIN.
+     */
+    static void requireOwnerOrAdmin(ManagedUser actor, PurchaseOrder order) {
+        if (!isAdmin(actor) && !order.ownerId().filter(actor.id()::equals).isPresent()) {
             throw new PurchaseOrderActorNotAuthorizedException();
         }
     }

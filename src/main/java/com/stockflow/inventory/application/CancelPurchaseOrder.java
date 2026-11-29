@@ -31,8 +31,12 @@ public class CancelPurchaseOrder {
     public void cancel(UUID actorId, UUID orderId) {
         ManagedUser actor = PurchaseOrderActors.requireActiveUser(users, actorId);
         PurchaseOrder order = orders.lockById(orderId).orElseThrow(PurchaseOrderNotFoundException::new);
-        if (order.status() != DRAFT && !PurchaseOrderActors.isAdmin(actor)) {
-            throw new PurchaseOrderActorNotAuthorizedException();
+        if (!PurchaseOrderActors.isAdmin(actor)) {
+            // Un STANDARD solo cancela borradores propios (H03); la propiedad se comprueba antes que el estado.
+            PurchaseOrderActors.requireOwnerOrAdmin(actor, order);
+            if (order.status() != DRAFT) {
+                throw new PurchaseOrderActorNotAuthorizedException();
+            }
         }
         order.transitionTo(CANCELLED);
         orders.save(order);

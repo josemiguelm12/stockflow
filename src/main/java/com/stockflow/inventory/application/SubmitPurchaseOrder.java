@@ -1,6 +1,7 @@
 package com.stockflow.inventory.application;
 
 import com.stockflow.identity.application.UserAdministrationRepository;
+import com.stockflow.identity.application.UserAdministrationRepository.ManagedUser;
 import com.stockflow.inventory.domain.PurchaseOrder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -8,7 +9,10 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Clock;
 import java.util.UUID;
 
-/** P3-F1: un STANDARD o ADMIN activo envía una orden ({@code DRAFT -> SUBMITTED}); la orden debe tener proveedor. */
+/**
+ * P3-F1: un STANDARD o ADMIN activo envía una orden ({@code DRAFT -> SUBMITTED}); la orden debe tener proveedor.
+ * H03: un STANDARD solo envía las órdenes de las que es propietario; un ADMIN, cualquiera.
+ */
 @Service
 public class SubmitPurchaseOrder {
 
@@ -25,8 +29,9 @@ public class SubmitPurchaseOrder {
     /** El bloqueo de fila serializa transiciones concurrentes: quien espera relee el estado ya cambiado. */
     @Transactional
     public void submit(UUID actorId, UUID orderId) {
-        PurchaseOrderActors.requireActiveUser(users, actorId);
+        ManagedUser actor = PurchaseOrderActors.requireActiveUser(users, actorId);
         PurchaseOrder order = orders.lockById(orderId).orElseThrow(PurchaseOrderNotFoundException::new);
+        PurchaseOrderActors.requireOwnerOrAdmin(actor, order);
         order.submit(clock.instant());
         orders.save(order);
     }

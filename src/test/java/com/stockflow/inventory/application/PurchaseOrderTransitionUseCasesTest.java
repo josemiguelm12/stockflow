@@ -69,8 +69,8 @@ class PurchaseOrderTransitionUseCasesTest {
     @Test
     void aStandardOrAdminSubmitsADraftWithSupplier() {
         for (UUID actor : new UUID[]{STANDARD, ADMIN}) {
-            // Arrange
-            UUID id = orders.seed(DRAFT, SUPPLIER);
+            // Arrange (H03: un STANDARD solo envía órdenes propias, así que el actor es el propietario)
+            UUID id = orders.seedOwnedBy(DRAFT, SUPPLIER, actor);
 
             // Act
             submit.submit(actor, id);
@@ -87,7 +87,7 @@ class PurchaseOrderTransitionUseCasesTest {
     @Test
     void submittingADraftWithoutSupplierIsRejectedAndKeepsDraft() {
         // Arrange
-        UUID id = orders.seed(DRAFT, null);
+        UUID id = orders.seedOwnedBy(DRAFT, null, STANDARD);
 
         // Act
         Throwable thrown = catchThrowable(() -> submit.submit(STANDARD, id));
@@ -280,8 +280,8 @@ class PurchaseOrderTransitionUseCasesTest {
     @Test
     void aStandardOrAdminCancelsADraft() {
         for (UUID actor : new UUID[]{STANDARD, ADMIN}) {
-            // Arrange
-            UUID id = orders.seed(DRAFT, null);
+            // Arrange (H03: el actor STANDARD cancela su propio borrador)
+            UUID id = orders.seedOwnedBy(DRAFT, null, actor);
 
             // Act
             cancel.cancel(actor, id);
@@ -373,7 +373,7 @@ class PurchaseOrderTransitionUseCasesTest {
     @Test
     void theFullLifecycleReachesReceivedThroughTheUseCases() {
         // Arrange
-        UUID id = orders.seed(DRAFT, SUPPLIER);
+        UUID id = orders.seedOwnedBy(DRAFT, SUPPLIER, STANDARD);
 
         // Act
         submit.submit(STANDARD, id);
@@ -432,6 +432,10 @@ class PurchaseOrderTransitionUseCasesTest {
         /** Orden anterior a P5: sin propietario ni fechas. */
         UUID seedHistorical(PurchaseOrderStatus status, UUID supplierId) {
             return seed(status, supplierId, null);
+        }
+
+        UUID seedOwnedBy(PurchaseOrderStatus status, UUID supplierId, UUID owner) {
+            return seed(status, supplierId, owner);
         }
 
         private UUID seed(PurchaseOrderStatus status, UUID supplierId, UUID owner) {
