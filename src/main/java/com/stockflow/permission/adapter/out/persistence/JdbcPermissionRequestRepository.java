@@ -1,5 +1,6 @@
 package com.stockflow.permission.adapter.out.persistence;
 
+import com.stockflow.permission.application.PermissionRequestQueries;
 import com.stockflow.permission.application.PermissionRequestRepository;
 import com.stockflow.permission.domain.PermissionCode;
 import com.stockflow.permission.domain.PermissionRequest;
@@ -20,7 +21,7 @@ import java.util.UUID;
 import static com.stockflow.shared.persistence.Timestamps.utc;
 
 @Repository
-class JdbcPermissionRequestRepository implements PermissionRequestRepository {
+class JdbcPermissionRequestRepository implements PermissionRequestRepository, PermissionRequestQueries {
 
     private static final String SELECT_COLUMNS = """
             SELECT id, requested_by, permission_code, status, requested_at,
@@ -105,6 +106,31 @@ class JdbcPermissionRequestRepository implements PermissionRequestRepository {
                 .param("requestedBy", requesterId)
                 .query(REQUEST)
                 .list();
+    }
+
+    private static final String FILTER = """
+            WHERE (CAST(:requestedBy AS uuid) IS NULL OR requested_by = :requestedBy)
+              AND (CAST(:status AS varchar) IS NULL OR status = :status)
+            """;
+
+    @Override
+    public List<PermissionRequest> page(UUID requesterId, PermissionRequestStatus status, int limit, long offset) {
+        return jdbc.sql(SELECT_COLUMNS + FILTER + "ORDER BY requested_at DESC, id DESC LIMIT :limit OFFSET :offset")
+                .param("requestedBy", requesterId)
+                .param("status", status == null ? null : status.name())
+                .param("limit", limit)
+                .param("offset", offset)
+                .query(REQUEST)
+                .list();
+    }
+
+    @Override
+    public long count(UUID requesterId, PermissionRequestStatus status) {
+        return jdbc.sql("SELECT count(*) FROM permission_requests " + FILTER)
+                .param("requestedBy", requesterId)
+                .param("status", status == null ? null : status.name())
+                .query(Long.class)
+                .single();
     }
 
     private static Instant instant(ResultSet rs, String column) throws SQLException {

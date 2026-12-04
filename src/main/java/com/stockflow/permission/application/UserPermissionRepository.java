@@ -13,4 +13,8 @@ public interface UserPermissionRepository {
     Optional<GrantedPermission> findBySourceRequestId(UUID sourceRequestId);
 
     boolean existsByUserIdAndPermissionCode(UUID userId, PermissionCode permissionCode);
+
+    /** Serializa hasta el fin de la transacción las concesiones a un mismo usuario. */
+    default void lockGrantsOf(UUID userId) {
+    }
 }

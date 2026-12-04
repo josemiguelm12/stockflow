@@ -90,6 +90,10 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/permission-requests/*/approve",
                                 "/api/v1/permission-requests/*/reject").hasRole("ADMIN")
+                        .requestMatchers(HttpMethod.GET, "/api/v1/permission-requests").authenticated()
+                        // Consultas de órdenes: el alcance (todas o propias) lo fija el caso de uso.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/purchase-orders", "/api/v1/purchase-orders/*")
+                        .hasAnyRole("STANDARD", "ADMIN")
                         // Solo Bearer: la concesión persistida decide en el caso de uso, incluso para un ADMIN.
                         .requestMatchers(HttpMethod.POST, "/api/v1/purchase-orders").authenticated()
                         // Notificaciones internas (P5): solo Bearer; el alcance es siempre el usuario de la sesión.

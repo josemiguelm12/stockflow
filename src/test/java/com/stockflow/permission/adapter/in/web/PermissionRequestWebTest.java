@@ -313,14 +313,14 @@ class PermissionRequestWebTest {
     @Test
     void undeclaredRoutesAndMethodsStayClosed() throws Exception {
         List<MockHttpServletRequestBuilder> undeclared = List.of(
-                get(BASE), get(BASE + "/" + REQUEST_ID), delete(BASE + "/" + REQUEST_ID),
+                delete(BASE), get(BASE + "/" + REQUEST_ID), delete(BASE + "/" + REQUEST_ID),
                 put(BASE + "/" + REQUEST_ID), patch(BASE + "/" + REQUEST_ID), post(PENDING_PATH),
                 get(APPROVE), get(REJECT), post(BASE + "/" + REQUEST_ID + "/apply"),
                 get(PENDING_PATH + "/all"), get(BASE + "/admin/pending"), post(BASE + "/" + REQUEST_ID));
         for (var request : undeclared) {
             mvc.perform(as(request, "admin-token")).andExpect(status().isForbidden());
         }
-        for (var request : List.of(get(BASE), post(BASE + "/" + REQUEST_ID + "/apply"))) {
+        for (var request : List.of(delete(BASE), post(BASE + "/" + REQUEST_ID + "/apply"))) {
             mvc.perform(request).andExpect(status().isUnauthorized());
         }
         verifyNoUseCaseCalls();

@@ -16,6 +16,9 @@ import com.stockflow.inventory.application.PurchaseOrderPermissionDeniedExceptio
 import com.stockflow.inventory.domain.InvalidPurchaseOrderTransitionException;
 import com.stockflow.inventory.domain.PurchaseOrderSupplierRequiredException;
 import com.stockflow.notification.application.NotificationNotFoundException;
+import com.stockflow.inventory.application.InvalidPurchaseOrderQueryException;
+import com.stockflow.permission.application.InvalidPermissionQueryException;
+import com.stockflow.permission.application.PermissionAlreadyGrantedException;
 import com.stockflow.permission.application.PermissionActorNotAuthorizedException;
 import com.stockflow.permission.application.PermissionRequestNotFoundException;
 import com.stockflow.permission.application.PermissionSelfResolutionException;
@@ -61,6 +64,23 @@ class ApiExceptionHandler extends ResponseEntityExceptionHandler {
     @ExceptionHandler(InvalidAuditQueryException.class)
     ProblemDetail invalidAuditQuery(InvalidAuditQueryException ex) {
         return validationProblem(List.of(Map.of("field", ex.field(), "message", ex.getMessage())));
+    }
+
+    @ExceptionHandler(InvalidPurchaseOrderQueryException.class)
+    ProblemDetail invalidPurchaseOrderQuery(InvalidPurchaseOrderQueryException ex) {
+        return validationProblem(List.of(Map.of("field", ex.field(), "message", ex.getMessage())));
+    }
+
+    @ExceptionHandler(InvalidPermissionQueryException.class)
+    ProblemDetail invalidPermissionQuery(InvalidPermissionQueryException ex) {
+        return validationProblem(List.of(Map.of("field", ex.field(), "message", ex.getMessage())));
+    }
+
+    @ExceptionHandler(PermissionAlreadyGrantedException.class)
+    ProblemDetail permissionAlreadyGranted() {
+        ProblemDetail problem = adminConflict();
+        problem.setDetail("The requester already holds this permission.");
+        return problem;
     }
 
     @ExceptionHandler(AuditAccessDeniedException.class)

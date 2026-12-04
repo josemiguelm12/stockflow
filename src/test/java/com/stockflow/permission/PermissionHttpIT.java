@@ -296,4 +296,26 @@ class PermissionHttpIT extends AbstractPostgresIT {
     private long count(String sql) {
         return jdbc.queryForObject(sql, Long.class);
     }
+
+    // ---- Proyecto final: aprobar un permiso ya concedido ----
+
+    @Test
+    void approvingAPermissionTheUserAlreadyHoldsIsAConflictAndChangesNothing() throws Exception {
+        UUID first = createRequest(standard);
+        assertThat(send(post(BASE + "/" + first + "/approve"), admin).getResponse().getStatus()).isEqualTo(204);
+        UUID second = createRequest(standard);
+        long notifications = count("SELECT count(*) FROM notifications");
+        long emails = count("SELECT count(*) FROM outbound_emails");
+        long audits = count("SELECT count(*) FROM audit_logs");
+
+        MvcResult result = send(post(BASE + "/" + second + "/approve"), admin);
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(409);
+        assertThat(requestRow(second).get("status")).isEqualTo("PENDING");
+        assertThat(requestRow(second).get("decided_by")).isNull();
+        assertThat(count("SELECT count(*) FROM user_permissions")).isEqualTo(1);
+        assertThat(count("SELECT count(*) FROM notifications")).isEqualTo(notifications);
+        assertThat(count("SELECT count(*) FROM outbound_emails")).isEqualTo(emails);
+        assertThat(count("SELECT count(*) FROM audit_logs")).isEqualTo(audits);
+    }
 }

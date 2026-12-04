@@ -29,6 +29,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -138,8 +140,10 @@ class PurchaseOrderWebTest {
 
     @Test
     void otherOrderRoutesStayClosed() throws Exception {
-        mvc.perform(get(ORDERS).header("Authorization", "Bearer admin-token")).andExpect(status().isForbidden());
-        mvc.perform(get(ORDERS + "/" + ORDER_ID).header("Authorization", "Bearer admin-token"))
+        // GET de listado y detalle se declararon en el proyecto final (PurchaseOrderQueryHttpIT).
+        mvc.perform(delete(ORDERS + "/" + ORDER_ID).header("Authorization", "Bearer admin-token"))
+                .andExpect(status().isForbidden());
+        mvc.perform(patch(ORDERS + "/" + ORDER_ID).header("Authorization", "Bearer admin-token"))
                 .andExpect(status().isForbidden());
         // P3-F1 abre submit/approve/receive/cancel (PurchaseOrderTransitionWebTest); el resto sigue cerrado.
         mvc.perform(post(ORDERS + "/" + ORDER_ID + "/reopen").header("Authorization", "Bearer admin-token"))
