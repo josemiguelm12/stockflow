@@ -7,6 +7,21 @@ máquina de estados de la Orden de Compra. La Asignación 2 añade la Gestión d
 `PURCHASE_ORDER_CREATE` y aplicarlo a la creación de órdenes): ver la
 [sección 14](#14-gestión-de-permisos-asignación-2). La tabla de endpoints está en la sección 5.
 
+El proyecto final añade la interfaz web en Angular (`frontend/`). Arranque completo con Docker:
+
+```powershell
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+docker compose up --build -d
+```
+
+| Servicio | URL local |
+|---|---|
+| Interfaz web | http://localhost:4200 |
+| API | http://localhost:8080/api/health |
+| Mailpit (correos de desarrollo) | http://localhost:8025 |
+
+Más detalle: [guía de demostración](docs/demo-proyecto-final.md) y [contratos usados por la interfaz](docs/frontend-api-contracts.md).
+
 Documentos de la Práctica 1:
 
 - [docs/practica-1/guia-verificacion.md](docs/practica-1/guia-verificacion.md): pasos para verificar cada criterio.
@@ -51,7 +66,7 @@ Debe terminar con `BUILD SUCCESS`.
 ## 3. Levantar la aplicación
 
 Antes de arrancar, define las variables de entorno de la sección 5 en la misma terminal. Sin ellas, la aplicación
-no arranca. Al iniciar, Flyway aplica las migraciones pendientes (V1 a V5).
+no arranca. Al iniciar, Flyway aplica las migraciones pendientes (V1 a V6).
 
 En Windows (PowerShell):
 
@@ -176,8 +191,11 @@ Resumen de todas las rutas. El detalle de cada una está en las secciones 7 a 10
 | GET | `/api/v1/reports/permission-requests?desde=&hasta=&granularity=` | Bearer | — | `200` conteo de solicitudes por período y estado (sección 18); rango inválido `400`; anónimo `401` |
 | GET | `/api/v1/reports/purchase-order-approval-efficiency?desde=&hasta=&granularity=` | Bearer | — | `200` eficiencia de aprobación de órdenes (sección 18); rango inválido `400`; anónimo `401` |
 | POST | `/api/v1/permission-requests` | Bearer | `{"permissionCode":"PURCHASE_ORDER_CREATE"}` | `201 {"id","status":"PENDING"}`; código ausente o desconocido `400` |
+| GET | `/api/v1/permission-requests?mine=&status=&page=0&size=20` | Bearer | — | `200` historial paginado: STANDARD solo las propias; ADMIN todas o, con `mine=true`, las suyas; filtro inválido `400` |
+| GET | `/api/v1/purchase-orders?status=&page=0&size=20` | Bearer STANDARD o ADMIN | — | `200` página de órdenes: ADMIN todas, STANDARD solo las propias; filtro inválido `400` |
+| GET | `/api/v1/purchase-orders/{id}` | Bearer STANDARD o ADMIN | — | `200` detalle; STANDARD sobre ajena o histórica sin propietario `403`; inexistente `404` |
 | GET | `/api/v1/permission-requests/pending` | Bearer | — | `200` lista (`id`, `requestedBy`, `permissionCode`, `requestedAt`): todas para ADMIN, solo las propias para STANDARD |
-| POST | `/api/v1/permission-requests/{id}/approve` | Bearer ADMIN | Sin cuerpo | `204` (queda `APPLIED` y se concede el permiso); STANDARD `403`; inexistente `404`; ya resuelta o propia `409` |
+| POST | `/api/v1/permission-requests/{id}/approve` | Bearer ADMIN | Sin cuerpo | `204` (queda `APPLIED` y se concede el permiso); STANDARD `403`; inexistente `404`; ya resuelta, propia o de un permiso ya concedido `409` |
 | POST | `/api/v1/permission-requests/{id}/reject` | Bearer ADMIN | `{"reason"}` | `204`; motivo ausente o en blanco `400`; STANDARD `403`; inexistente `404`; ya resuelta o propia `409` |
 | POST | `/api/v1/purchase-orders` | Bearer | `{"supplierId"}` opcional | `201 {"id"}` con el permiso `PURCHASE_ORDER_CREATE` concedido; sin él `403`, también para un ADMIN |
 | POST | `/api/v1/purchase-orders/{id}/submit` | Bearer STANDARD o ADMIN | Sin cuerpo | `204` (`DRAFT -> SUBMITTED`); STANDARD sobre una orden ajena o histórica sin propietario `403`; sin proveedor o fuera de `DRAFT` `409`; inexistente `404` |
@@ -207,9 +225,24 @@ En Windows (PowerShell):
 .\mvnw.cmd clean verify -Pintegration-test
 ```
 
-Este es el **único comando** para ejecutar toda la suite (unitarias, MVC e integración, incluidas las regresiones H01–H03 de la Asignación 3; la última ejecución dio 416 pruebas unitarias y 258 de integración sin fallos). Debe terminar con `BUILD SUCCESS`, sin fallos ni errores en ninguna de las dos fases. Si Docker no está en ejecución,
+Este es el **único comando** para ejecutar toda la suite (unitarias, MVC e integración, incluidas las regresiones H01–H03 de la Asignación 3; el resultado de la última ejecución figura al final de esta sección). Debe terminar con `BUILD SUCCESS`, sin fallos ni errores en ninguna de las dos fases. Si Docker no está en ejecución,
 las pruebas de integración fallan al arrancar el contenedor; eso no indica un error del código. `./mvnw test` ejecuta
 solo la primera fase (unitarias y MVC) y no basta para validar la Gestión de Permisos.
+
+Última ejecución completa (proyecto final): 2026-12-03, `BUILD SUCCESS`: 504 pruebas unitarias y MVC más 277 de integración (781), sin fallos, errores ni omitidas; interfaz: 21 pruebas, lint, verificación de tipos y build correctos.
+
+Interfaz web (Node 22.12 o superior de la serie 22, dentro de `frontend/`):
+
+```powershell
+npm ci
+npm run typecheck
+npm run lint
+npm test
+npm run build
+```
+
+Para desarrollar sin reconstruir la imagen: levante la API en el puerto 8080 y ejecute `npm start`; el proxy de
+`proxy.conf.json` envía `/api` a la API y la interfaz queda en http://localhost:4200.
 
 ## 7. Registro, activación y correo
 
@@ -373,7 +406,8 @@ cambio de rol se aplica en la siguiente petición sin emitir otro JWT.
 - **Concurrencia:** los cambios de rol y estado (y el bootstrap) se serializan con un bloqueo transaccional de
   PostgreSQL, así que dos operaciones simultáneas nunca dejan el sistema sin ADMIN activos.
 - **Registro:** cada operación deja un evento `admin_event` en el log con IDs, acción y resultado (sin emails,
-  contraseñas ni tokens). No hay auditoría persistente.
+  contraseñas ni tokens). Además, estas operaciones quedan en el historial persistente de auditoría
+  (sección 20).
 
 ### Crear el primer ADMIN (bootstrap)
 
@@ -470,14 +504,14 @@ cambia nada. Crear una orden de compra exige ese permiso concedido: los roles `A
   de una solicitud propia.
 - **Concurrencia:** las decisiones sobre una misma solicitud se serializan con un bloqueo de fila; dos aprobaciones
   simultáneas conceden el permiso una sola vez.
-- **Límites conocidos:** el listado no está paginado. Un usuario que ya tiene el permiso puede volver a solicitarlo,
-  pero aprobar esa segunda solicitud falla (`500` genérico, sin cambios en la base), porque solo puede existir una
-  concesión por usuario y permiso.
+- **Permiso ya concedido:** un usuario que ya lo tiene puede volver a solicitarlo, pero aprobar esa segunda solicitud
+  responde `409`: sigue `PENDING`, sin concesión, aviso, correo ni registro de auditoría nuevos. Puede rechazarse.
+- **Límites conocidos:** `/pending` no está paginado; el historial `GET /api/v1/permission-requests` sí.
 
 ### Demostración reproducible (RF-GP-01 a RF-GP-07)
 
 **Requisitos:** los de la sección «Requisitos» (JDK 21, Git, PostgreSQL 16; Docker solo para las pruebas de
-integración), las variables de la sección 5 y la aplicación levantada (sección 3), que aplica V1–V3 al arrancar.
+integración), las variables de la sección 5 y la aplicación levantada (sección 3), que aplica V1–V6 al arrancar.
 Comprueba `GET /api/health` como en la sección 4. No subas credenciales al repositorio: los valores entre `<...>` son
 tuyos y solo existen en tu terminal.
 
@@ -710,18 +744,22 @@ Debe terminar con `BUILD SUCCESS`. Las pruebas del módulo de negocio son:
   la cuenta deshabilitada o pendiente de activación) y
   `PermissionHttpIT.anOrderIsForbiddenUntilTheApprovalAppliesTheGrant` (integración con Gestión de Permisos).
 
-## Defectos
-
 ## 16. Contenedor (Práctica 4)
 
 Para ejecutar StockFlow localmente solo se requieren Docker y Docker Compose. No instales Java, Maven ni PostgreSQL en el host.
 
 ```powershell
-Copy-Item .env.example .env
-docker compose up --build
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+docker compose up --build -d
 ```
 
-La API queda en http://localhost:8080 y su salud se comprueba con http://localhost:8080/api/health. Solo `app` publica un puerto al host; PostgreSQL y Mailpit permanecen en la red privada de Compose. Para detener los servicios use `docker compose down`. Ese comando conserva los volúmenes nombrados `postgres-data` y `documents-data`; por tanto, al hacer posteriormente `docker compose up` se mantienen usuarios, sesiones, órdenes, permisos, documentos, binarios y borradores. `docker compose down -v` elimina esos volúmenes y destruye los datos locales.
+Son cinco servicios: `db`, `smtp`, `app`, `outbox-worker` y `frontend` (Nginx con la aplicación Angular, que reenvía
+`/api` a `app` en el mismo origen y devuelve `index.html` en las rutas de la interfaz). La interfaz queda en
+http://localhost:4200, la API en http://localhost:8080 (salud: `/api/health`) y la bandeja de Mailpit en
+http://localhost:8025, publicada solo en `127.0.0.1`. PostgreSQL permanece en la red privada de Compose. Los enlaces de
+activación y recuperación de los correos abren la interfaz (`STOCKFLOW_FRONTEND_URL`, por defecto
+`http://localhost:4200`; si cambia `STOCKFLOW_FRONTEND_PORT`, cambie ambas). Detrás del proxy todos los navegadores
+comparten IP, por lo que Compose amplía el límite global (`STOCKFLOW_PROXY_RATE_LIMIT_GLOBAL_PER_MINUTE`, 600). Para detener los servicios use `docker compose down`. Ese comando conserva los volúmenes nombrados `postgres-data` y `documents-data`; por tanto, al hacer posteriormente `docker compose up` se mantienen usuarios, sesiones, órdenes, permisos, documentos, binarios y borradores. `docker compose down -v` elimina esos volúmenes y destruye los datos locales.
 
 Para comprobar persistencia, registre/active un usuario, cargue un documento, ejecute `docker compose down`, luego `docker compose up` y vuelva a consultar el usuario y el documento. No use `-v` para esa comprobación.
 
@@ -732,9 +770,13 @@ docker compose exec smtp /mailpit readyz
 docker compose exec smtp wget -qO- http://localhost:8025/api/v1/messages
 ```
 
-Tome el `ID` de un mensaje de la primera salida y consulte su contenido con `docker compose exec smtp wget -qO- http://localhost:8025/api/v1/message/<ID>`. Los enlaces de activación y recuperación apuntan a `http://localhost:8080`; no existe un endpoint público para revelar tokens.
+Tome el `ID` de un mensaje de la primera salida y consulte su contenido con `docker compose exec smtp wget -qO- http://localhost:8025/api/v1/message/<ID>`. No existe un endpoint público para revelar tokens.
 
 ## 17. API externa Mindee V2 (Práctica 4)
+
+> **Estado verificado (proyecto final):** la petición real a Mindee respondió `402 Subscription inactive` al encolar un
+> documento sintético, por lo que no se pudo completar una extracción real. Requiere reactivar la suscripción de la
+> cuenta. StockFlow devuelve `503` controlado y deja el borrador en `FAILED`.
 
 StockFlow usa Mindee V2 para convertir una factura PDF/JPEG/PNG en un borrador financiero revisable. `POST /api/v1/documents/{id}/extract-financial-data` crea o actualiza el borrador del documento; `GET /api/v1/documents/{id}/financial-extraction-draft` lo consulta. La extracción no modifica órdenes de compra ni importes de inventario.
 
@@ -745,6 +787,8 @@ Ejemplo **ilustrativo, no una respuesta real** del recurso StockFlow:
 ```json
 {"processingStatus":"EXTRACTED","reviewStatus":"PENDING_REVIEW","supplierName":"Example Supplier","invoiceNumber":"INV-42","invoiceDate":"2026-01-10","currency":"USD","totalAmount":12.50}
 ```
+
+## Defectos
 
 Defectos de la Práctica 2 (Variante B) sobre la Gestión de Permisos y la prueba existente que detecta cada uno. En la
 versión sana todas estas pruebas pasan; con el defecto plantado, la prueba indicada falla. Se ejecutan con el comando
@@ -846,13 +890,13 @@ Solo se requieren Docker y Docker Compose (no Java, Maven ni PostgreSQL en el ho
 ```powershell
 git clone https://github.com/josemiguelm12/stockflow.git
 cd stockflow
-Copy-Item .env.example .env        # el .env queda fuera de Git; no lo suba
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }   # el .env queda fuera de Git; no lo suba
 docker compose up --build -d
-docker compose ps                  # deben figurar db, smtp, app y outbox-worker
+docker compose ps                  # deben figurar db, smtp, app, outbox-worker y frontend
 Invoke-RestMethod http://localhost:8080/api/health   # {"status":"UP","application":"StockFlow"}
 ```
 
-Los cuatro servicios son `db` (PostgreSQL 16), `smtp` (Mailpit, solo en la red de Compose), `app` (API, sin worker) y
+Los servicios son `db` (PostgreSQL 16), `smtp` (Mailpit), `app` (API, sin worker), `frontend` (interfaz web) y
 `outbox-worker` (proceso independiente que envía el correo cada `STOCKFLOW_WORKER_INTERVAL_SECONDS`, 15 por defecto).
 Si el puerto 8080 está ocupado, cambie `STOCKFLOW_APP_PORT` en `.env` y use ese puerto en los ejemplos.
 
@@ -1012,6 +1056,8 @@ El ADMIN ve agregados globales y el STANDARD solo los suyos; sin token, `401`.
 
 ### 19.9 Limitaciones conocidas
 
+- **Mindee, estado en el proyecto final:** la cuenta probada respondió `402 Subscription inactive`; no hay una extracción
+  real exitosa a través de StockFlow (ver sección 17).
 - **Mindee (Práctica 4):** la extracción financiera depende de una clave y un modelo propios de Mindee V2
   (`STOCKFLOW_MINDEE_API_KEY` y `STOCKFLOW_MINDEE_MODEL_ID`, vacíos en `.env.example`). Sin ellos, la API arranca y la
   extracción responde con un error controlado. Su cobertura automática usa un proveedor simulado; el resultado frente

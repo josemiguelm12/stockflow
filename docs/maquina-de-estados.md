@@ -106,6 +106,8 @@ DRAFT ──► SUBMITTED ──► APPROVED ──► RECEIVED (terminal)
 
 | Operación | Ruta | Respuesta | Autorización en `SecurityConfig` | Revalidación en el caso de uso |
 |---|---|---|---|---|
+| Listar | `GET /api/v1/purchase-orders?status=&page=&size=` | `200` página | STANDARD o ADMIN | Actor `ACTIVE`; ADMIN todas, STANDARD solo las propias |
+| Detalle | `GET /api/v1/purchase-orders/{id}` | `200` | STANDARD o ADMIN | ADMIN cualquiera; STANDARD solo propia (`403` en ajena o sin propietario) |
 | Crear | `POST /api/v1/purchase-orders` | `201 {"id": "..."}` | Bearer | Actor STANDARD/ADMIN `ACTIVE` **y** concesión `PURCHASE_ORDER_CREATE` |
 | Enviar | `POST /api/v1/purchase-orders/{id}/submit` | `204` | STANDARD o ADMIN | Actor STANDARD/ADMIN `ACTIVE`; un STANDARD solo si es propietario (`403` si no) |
 | Aprobar | `POST /api/v1/purchase-orders/{id}/approve` | `204` | ADMIN | Actor ADMIN `ACTIVE` |
@@ -123,7 +125,9 @@ transiciones simultáneas sobre la misma orden se serializan: la segunda relee e
 rechaza, así que ninguna sobrescribe un estado más reciente. No hay migración nueva: se reutiliza `purchase_orders`
 (V2).
 
-Fuera de alcance: proveedores, productos, líneas, movimientos de stock, listados o consultas de órdenes.
+Las consultas (listado y detalle) se añadieron en el proyecto final y no cambian estados.
+
+Fuera de alcance: proveedores, productos, líneas, movimientos de stock y edición de órdenes.
 
 ## Pruebas
 

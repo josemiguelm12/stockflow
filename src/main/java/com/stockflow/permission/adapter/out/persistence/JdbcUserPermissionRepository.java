@@ -53,6 +53,14 @@ class JdbcUserPermissionRepository implements UserPermissionRepository {
     }
 
     @Override
+    public void lockGrantsOf(UUID userId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtext(:key))")
+                .param("key", "user_permissions:" + userId)
+                .query((rs, row) -> row)
+                .single();
+    }
+
+    @Override
     public boolean existsByUserIdAndPermissionCode(UUID userId, PermissionCode permissionCode) {
         return jdbc.sql("""
                 SELECT EXISTS (

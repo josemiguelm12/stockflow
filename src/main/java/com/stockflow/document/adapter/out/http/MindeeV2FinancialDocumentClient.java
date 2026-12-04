@@ -7,6 +7,8 @@ import com.stockflow.document.application.MindeeConfigurationException;
 import com.stockflow.document.application.MindeeProviderException;
 import com.stockflow.document.application.MindeeTimeoutException;
 import com.stockflow.shared.config.MindeeProperties;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
@@ -26,6 +28,9 @@ import java.util.UUID;
 /** Mindee V2 protocol: Authorization contains the raw API key; enqueue is deliberately never retried. */
 @Component
 public class MindeeV2FinancialDocumentClient implements FinancialDocumentExtractionPort {
+    private static final Logger log = LoggerFactory.getLogger(MindeeV2FinancialDocumentClient.class);
+    /** Espera entre consultas del trabajo: sondear sin pausa agota el límite de peticiones del proveedor. */
+    private static final long POLL_INTERVAL_MILLIS = 1_000;
     private final MindeeProperties properties; private final HttpClient http; private final ObjectMapper json;
     @Autowired
     public MindeeV2FinancialDocumentClient(MindeeProperties properties, ObjectMapper json) {
@@ -53,9 +58,17 @@ public class MindeeV2FinancialDocumentClient implements FinancialDocumentExtract
 
     private URI poll(String jobId,long deadline) throws Exception {
         while (true) {
-            JsonNode jobResponse=send(HttpRequest.newBuilder(uri("/v2/jobs/"+jobId)).timeout(remaining(deadline))
+            HttpResponse<String> response=exchange(HttpRequest.newBuilder(uri("/v2/jobs/"+jobId)).timeout(remaining(deadline))
                     .header("Authorization", properties.apiKey()).GET().build(),deadline);
-            JsonNode job=jobResponse.path("job"); String status=job.path("status").asText("").toUpperCase(Locale.ROOT);
+            // Mindee V2 responde a un trabajo terminado con una redirección a su resultado.
+            if (response.statusCode()==302||response.statusCode()==303) {
+                URI target=uri("/").resolve(response.headers().firstValue("Location")
+                        .orElseThrow(() -> new MindeeProviderException("redirect lacks location")));
+                // La clave solo viaja al mismo host que el proveedor configurado.
+                if (!uri("/").getHost().equalsIgnoreCase(target.getHost())) throw new MindeeProviderException("unexpected redirect host");
+                return target;
+            }
+            JsonNode job=parse(response).path("job"); String status=job.path("status").asText("").toUpperCase(Locale.ROOT);
             if ("PROCESSED".equals(status)) {
                 String resultUrl=text(job,"result_url");
                 if (resultUrl != null) return URI.create(resultUrl);
@@ -67,15 +80,26 @@ public class MindeeV2FinancialDocumentClient implements FinancialDocumentExtract
             }
             if ("FAILED".equals(status) || "FAILURE".equals(status)) throw new MindeeProviderException("provider job failed");
             if (!"WAITING".equals(status) && !"PROCESSING".equals(status) && !"PROCESSED".equals(status)) throw new MindeeProviderException("unknown provider job state");
-            long millis=Math.min(200, Math.max(1, Duration.ofNanos(Math.max(0,deadline-System.nanoTime())).toMillis()));
+            long millis=Math.min(POLL_INTERVAL_MILLIS, Math.max(1, Duration.ofNanos(Math.max(0,deadline-System.nanoTime())).toMillis()));
             if(System.nanoTime()>=deadline) throw new MindeeTimeoutException(); Thread.sleep(millis);
         }
     }
     private JsonNode send(HttpRequest request,long deadline) throws Exception {
+        return parse(exchange(request,deadline));
+    }
+    private HttpResponse<String> exchange(HttpRequest request,long deadline) throws Exception {
         if(System.nanoTime()>=deadline) throw new MindeeTimeoutException();
-        HttpResponse<String> response=client().send(request,HttpResponse.BodyHandlers.ofString()); int status=response.statusCode();
-        if(status==401||status==402||status==429||status>=500) throw new MindeeProviderException("provider unavailable");
-        if(status<200||status>=300) throw new MindeeProviderException("provider rejected request");
+        try { return client().send(request,HttpResponse.BodyHandlers.ofString()); }
+        catch (java.net.http.HttpTimeoutException ex) { throw new MindeeTimeoutException(); }
+    }
+    private JsonNode parse(HttpResponse<String> response) {
+        int status=response.statusCode();
+        if(status<200||status>=300) {
+            // Solo el código: ni cuerpo, ni cabeceras, ni clave, ni contenido del documento.
+            log.warn("Mindee request failed with HTTP status {}", status);
+            throw new MindeeProviderException(status==401||status==402||status==429||status>=500
+                    ? "provider unavailable" : "provider rejected request");
+        }
         return json.readTree(response.body());
     }
     private byte[] multipart(ExtractionRequest request) throws Exception {

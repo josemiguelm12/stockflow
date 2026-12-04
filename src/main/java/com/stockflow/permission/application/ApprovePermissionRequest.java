@@ -4,6 +4,7 @@ import com.stockflow.audit.application.AuditTrail;
 import com.stockflow.audit.domain.AuditAction;
 import com.stockflow.identity.application.UserAdministrationRepository;
 import com.stockflow.permission.domain.PermissionRequest;
+import com.stockflow.permission.domain.PermissionRequestStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -55,6 +56,14 @@ public class ApprovePermissionRequest {
         PermissionRequest request = requests.lockById(requestId).orElseThrow(PermissionRequestNotFoundException::new);
         if (request.requestedBy().equals(actorId)) {
             throw new PermissionSelfResolutionException();
+        }
+        // Antes de decidir: una pendiente de un permiso ya concedido es un conflicto controlado y sigue PENDING. El
+        // bloqueo por usuario cubre dos solicitudes distintas del mismo solicitante aprobadas a la vez.
+        if (request.status() == PermissionRequestStatus.PENDING) {
+            grants.lockGrantsOf(request.requestedBy());
+            if (grants.existsByUserIdAndPermissionCode(request.requestedBy(), request.permissionCode())) {
+                throw new PermissionAlreadyGrantedException();
+            }
         }
         Instant now = clock.instant();
         String previousStatus = request.status().name();

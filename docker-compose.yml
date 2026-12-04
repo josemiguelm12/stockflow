@@ -15,6 +15,9 @@ services:
 
   smtp:
     image: axllent/mailpit:v1.33.1
+    ports:
+      # Bandeja web de desarrollo, solo accesible desde el propio equipo.
+      - "127.0.0.1:${STOCKFLOW_MAILPIT_PORT:-8025}:8025"
     healthcheck:
       test: ["CMD", "/mailpit", "readyz"]
       interval: 5s
@@ -31,6 +34,11 @@ services:
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
       STOCKFLOW_DOCUMENTS_STORAGE_PATH: /var/lib/stockflow/documents
       STOCKFLOW_WORKER_ENABLED: "false"
+      # Los enlaces de activación y recuperación abren la interfaz Angular.
+      STOCKFLOW_PUBLIC_ACTIVATION_URL: ${STOCKFLOW_FRONTEND_URL:-http://localhost:4200}/activate
+      STOCKFLOW_PUBLIC_PASSWORD_RESET_URL: ${STOCKFLOW_FRONTEND_URL:-http://localhost:4200}/reset-password
+      # Detrás del proxy todos los navegadores comparten IP: el límite global se amplía (el de login no cambia).
+      STOCKFLOW_RATE_LIMIT_GLOBAL_PER_MINUTE: ${STOCKFLOW_PROXY_RATE_LIMIT_GLOBAL_PER_MINUTE:-600}
     depends_on:
       db:
         condition: service_healthy
@@ -53,6 +61,12 @@ services:
       STOCKFLOW_SMTP_HOST: smtp
       STOCKFLOW_SMTP_PORT: "1025"
       STOCKFLOW_SMTP_FROM: stockflow@example.test
+      # Mailpit no usa autenticación ni TLS: se anulan las credenciales que pudiera traer el env_file.
+      STOCKFLOW_SMTP_USERNAME: ""
+      STOCKFLOW_SMTP_PASSWORD: ""
+      # El worker construye el enlace de cada correo: mismas URLs que la API.
+      STOCKFLOW_PUBLIC_ACTIVATION_URL: ${STOCKFLOW_FRONTEND_URL:-http://localhost:4200}/activate
+      STOCKFLOW_PUBLIC_PASSWORD_RESET_URL: ${STOCKFLOW_FRONTEND_URL:-http://localhost:4200}/reset-password
     depends_on:
       app:
         condition: service_started
@@ -61,6 +75,15 @@ services:
       smtp:
         condition: service_healthy
     restart: unless-stopped
+
+  frontend:
+    build: ./frontend
+    image: ${STOCKFLOW_FRONTEND_IMAGE:-stockflow-frontend:local}
+    depends_on:
+      app:
+        condition: service_started
+    ports:
+      - "${STOCKFLOW_FRONTEND_PORT:-4200}:80"
 
 volumes:
   postgres-data:

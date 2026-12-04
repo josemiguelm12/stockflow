@@ -2,6 +2,7 @@ package com.stockflow.permission;
 
 import com.stockflow.inventory.application.CreatePurchaseOrder;
 import com.stockflow.inventory.application.PurchaseOrderPermissionDeniedException;
+import com.stockflow.permission.application.PermissionAlreadyGrantedException;
 import com.stockflow.permission.application.ApprovePermissionRequest;
 import com.stockflow.permission.application.CreatePermissionRequest;
 import com.stockflow.permission.application.ListPendingPermissionRequests;
@@ -191,7 +192,26 @@ class PermissionManagementIT extends AbstractPostgresIT {
 
     @Test
     void aFailingGrantInsertRollsBackTheWholeApproval() {
-        // Arrange — el usuario ya tiene el permiso por otra solicitud: el INSERT viola (user_id, permission_code).
+        // Arrange — la base rechaza cualquier concesión nueva: falla el INSERT dentro de la aprobación.
+        jdbc.update(INSERT_PENDING, REQUEST_ID, STANDARD_USER, utc(EARLY));
+        Map<String, Object> before = requestRow(REQUEST_ID);
+        jdbc.execute("ALTER TABLE user_permissions ADD CONSTRAINT ck_test_reject_grants CHECK (false) NOT VALID");
+        try {
+            // Act
+            Throwable thrown = catchThrowable(() -> approve.approve(ADMIN_USER, REQUEST_ID));
+
+            // Assert
+            assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class);
+        } finally {
+            jdbc.execute("ALTER TABLE user_permissions DROP CONSTRAINT ck_test_reject_grants");
+        }
+        assertThat(requestRow(REQUEST_ID)).isEqualTo(before);
+        assertThat(requestRow(REQUEST_ID).get("status")).isEqualTo("PENDING");
+        assertThat(count("SELECT count(*) FROM user_permissions WHERE source_request_id = ?", REQUEST_ID)).isZero();
+    }
+
+    @Test
+    void approvingAnAlreadyHeldPermissionIsAControlledConflictAndKeepsTheRequestPending() {
         insertApplied(SECOND_REQUEST_ID, STANDARD_USER);
         jdbc.update("""
                 INSERT INTO user_permissions (id, user_id, permission_code, source_request_id, granted_at)
@@ -200,14 +220,10 @@ class PermissionManagementIT extends AbstractPostgresIT {
         jdbc.update(INSERT_PENDING, REQUEST_ID, STANDARD_USER, utc(EARLY));
         Map<String, Object> before = requestRow(REQUEST_ID);
 
-        // Act
         Throwable thrown = catchThrowable(() -> approve.approve(ADMIN_USER, REQUEST_ID));
 
-        // Assert
-        assertThat(thrown).isInstanceOf(DataIntegrityViolationException.class);
+        assertThat(thrown).isInstanceOf(PermissionAlreadyGrantedException.class);
         assertThat(requestRow(REQUEST_ID)).isEqualTo(before);
-        assertThat(requestRow(REQUEST_ID).get("status")).isEqualTo("PENDING");
-        assertThat(count("SELECT count(*) FROM user_permissions WHERE source_request_id = ?", REQUEST_ID)).isZero();
         assertThat(jdbc.queryForList("SELECT id FROM user_permissions", UUID.class))
                 .containsExactly(EXISTING_GRANT_ID);
     }
