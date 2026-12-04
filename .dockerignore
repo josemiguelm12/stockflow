@@ -4,6 +4,7 @@
 .idea
 .vscode
 target
+frontend
 *.log
 *.tmp
 *.swp
